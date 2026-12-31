@@ -37,6 +37,13 @@ class KbTest {
         assertEquals(listOf(chunks[3]), KbAnswer.read("Nincs benne [4]", chunks).sources)
     }
 
+    @Test fun overviewQuestionsAreRecognised() {
+        for (q in listOf("mi van benne?", "Miről szól?", "Foglald össze!", "Mi ez a dokumentum?")) assertTrue(q, KbAnswer.isOverview(q))
+        for (q in listOf("Mit vállalt Dani?", "Mikorra kell a leltár?", "Mi van benne a pótszabadságról és a jutalomról írva?")) assertFalse(q, KbAnswer.isOverview(q))
+        val many = (1..200).map { Chunk("d", "Hosszú", "$it. §", "Szöveg ".repeat(100)) }
+        assertTrue(KbAnswer.overviewPrompt("Miről szól?", many).length < 9_500)
+    }
+
     @Test fun badPdfTextIsRecognised() {
         assertEquals(Chunker.Quality.NO_TEXT, Chunker.quality(" 1 2 3 "))
         assertEquals(Chunker.Quality.NO_SPACES, Chunker.quality("azállategészségügyibizonyítványokmegléteakötelező ".repeat(30)))

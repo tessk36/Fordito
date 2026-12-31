@@ -15,6 +15,35 @@ object KbAnswer {
         append("\nKérdés: $question")
     }
 
+    private val OVERVIEW = Regex("mirol szol|mi van ben|mi ez|mit tartalmaz|tartalm(a|at)( |$)|foglald ossze|osszefoglal|milyen (temak|fejezetek|reszek)|lenyege")
+
+    /** Az egész anyagra vonatkozó kérdés („mi van benne?”), amelyre a kulcsszavas kereső nem tud mit találni (1.5.1). */
+    fun isOverview(question: String): Boolean {
+        val q = KbSearch.fold(question).replace(Regex("[^a-z0-9 ]"), " ").trim()
+        return KbSearch.tokens(q).isEmpty() || (OVERVIEW.containsMatchIn(q) && KbSearch.tokens(q).size <= 3)
+    }
+
+    /** Az elejéből több, a többi részből egyenletesen egy-egy kezdő darab, hogy a teljes anyag beleférjen. */
+    fun overviewPrompt(question: String, parts: List<Chunk>, budget: Int = 7_000): String {
+        val head = parts.take(2); val rest = parts.drop(2)
+        val left = budget - head.sumOf { it.text.length }
+        val step = maxOf(1, (rest.size * 140 + left - 1) / maxOf(1, left))
+        val chosen = rest.filterIndexed { i, _ -> i % step == 0 }
+        val each = (left / maxOf(1, chosen.size)).coerceIn(100, 600)
+        val body = head.map { it.section to it.text } + chosen.map { it.section to it.text.take(each) }
+        return "Egy dokumentum elejét és a többi részének a kezdetét kapod. Írd le röviden, miről szól: egy mondat az egészről, utána legfeljebb 6 pont a fő " +
+            "témákról, a szövegben szereplő szavakkal. Csak azt írd, ami itt olvasható; ne értékeld, és számot csak pontosan vegyél át.\n\nCím: ${parts.first().title}\n\n" +
+            body.joinToString("\n") { (s, t) -> (if (s.isEmpty()) "" else "$s: ") + t.replace('\n', ' ').trim() } + "\n\nKérdés: $question"
+    }
+
+    fun readOverview(answer: String, parts: List<Chunk>): Result {
+        val a = answer.replace("**", "").trim()
+        val known = Regex("\\d+").findAll(parts.joinToString(" ") { "${it.title} ${it.section} ${it.text}" }).map { it.value }.toSet()
+        val strange = Regex("(?m)^\\s*\\d+[.)]\\s").replace(a, "").let { t -> Regex("\\d+").findAll(t).map { it.value }.filter { it !in known }.distinct().toList() }
+        return Result("$a\n\n(Áttekintés: a dokumentum elejéből és a részek kezdetéből készült, a részletekre kérdezz rá külön.)", emptyList(), true,
+            if (strange.isEmpty()) null else "Olyan szám van benne (${strange.joinToString()}), amely a forrásban nem szerepel.")
+    }
+
     private val CITE = Regex("\\[(\\d{1,2}(?:\\s*,\\s*\\d{1,2})*)\\]")
 
     fun read(answer: String, parts: List<Chunk>): Result {

@@ -1,5 +1,9 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.1 teszt (versionCode 39) – Áttekintő kérdések
+
+- „Mi van benne?”, „Miről szól?”, „Foglald össze!”: az app a teljes dokumentumból vett mintából áttekintést ír, nem a kulcsszavas keresőt használja.
+
 ## 1.5.0 teszt (versionCode 38) – Kérdezz modul
 
 - Új képernyő: kérdés a jegyzetekről és a betöltött dokumentumokról (PDF, DOCX, TXT, MD), egy dokumentumra vagy jegyzetre szűkítve is.

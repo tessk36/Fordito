@@ -82,7 +82,7 @@ fun AskScreen(startNoteId: Long?, onBack: () -> Unit) {
         val q = question.trim()
         if (q.isEmpty() || step != null) return
         val previous = turns.lastOrNull()?.question
-        question = ""
+        question = ""; message = null
         step = "Keresés…"
         scope.launch {
             val turn = withContext(Dispatchers.IO) {
@@ -95,6 +95,10 @@ fun AskScreen(startNoteId: Long?, onBack: () -> Unit) {
                     }
                     if (pool.isEmpty()) throw IllegalStateException("Nincs miből válaszolni: ehhez leirattal rendelkező jegyzet vagy betöltött dokumentum kell.")
                     // rövid jegyzet egészben elfér, így a kérdés szavai nélkül is meglesz a válasz
+                    if (KbAnswer.isOverview(q)) {
+                        if (scopeId == "all") throw IllegalStateException("Válassz ki fent egy dokumentumot vagy jegyzetet, és arról írok áttekintést.")
+                        return@runCatching KbAnswer.readOverview(OfflinePipeline.askGemma(ctx, KbAnswer.overviewPrompt(q, pool), 600) { step = it }, pool)
+                    }
                     val whole = pool.sumOf { it.text.length } < 9_000
                     val search = KbSearch(pool)
                     val parts = if (whole) pool else search.find(q).ifEmpty { previous?.let { search.find("$it $q") } ?: emptyList() }

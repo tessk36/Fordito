@@ -15,8 +15,8 @@ android {
         applicationId = "hu.orajegyzet.teszt"   // 1.2 teszt: a régi app mellé települ, annak adataihoz nem nyúl
         minSdk = 31   // 1.1: a LiteRT-LM (Gemma 4) Android 12+ készüléket igényel
         targetSdk = 36
-        versionCode = 38
-        versionName = "1.5.0"
+        versionCode = 39
+        versionName = "1.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.clear(); abiFilters += "arm64-v8a" }   // 1.3.8: csak 64 bites ARM
     }
