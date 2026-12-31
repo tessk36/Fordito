@@ -65,49 +65,49 @@ assert P3.count("sátor nem érkezik meg") == 2 and "hétköznapi" in P3 and "cs
 SC = litert_lm.SamplerConfig
 SET = {"t03": (dict(top_k=40, top_p=0.95, temperature=0.3), 2), "t01": (dict(top_k=10, top_p=0.9, temperature=0.1), 2), "moho": (dict(top_k=1, top_p=1.0, temperature=1.0), 1)}
 which = sys.argv[3]
+assert "Barta László.*teherautó" in T["JEG5"][2]
+P4 = P3.replace("Ha a felelős vagy a határidő közben megváltozott, csak a végleges szerepeljen.",
+  "Ha valaki átveszi más feladatát, csak az új felelős szerepeljen, a régi ne. Módosult határidőnél csak az új szerepeljen.")
+P4 = P4.replace("**Nyitott kérdések:** minden, amit nyitva hagytak vagy későbbre halasztottak.",
+  "**Nyitott kérdések:** minden, amiről azt mondták, hogy még nem döntöttek, nem tudják, vagy később térnek vissza rá. Ez ide kerül, nem a kockázatokhoz.")
+P5 = P4.replace("Pál Rita keddig megrendeli a sátrat. ", "Pál Rita keddig megrendeli a sátrat. Rita beteg, ezért ezt Vida Márk veszi át. ").replace("* Pál Rita: megrendeli a sátrat – keddig", "* Vida Márk: megrendeli a sátrat – keddig")
+assert P4 != P3 and "Vida Márk veszi" in P5 and "* Vida Márk" in P5 and "Ez ide kerül" in P4
+SET = dict(top_k=10, top_p=0.9, temperature=0.1)
+V = {"P3": P3, "P4": P4, "P5": P5}
 with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=8192, enable_ynnpack=False) as e:
-    def ask(prompt, s, seed=3, n=1500):
-        with e.create_conversation(system_message=system, max_output_tokens=n, sampler_config=SC(seed=seed, **s)) as c:
+    def ask(prompt, seed=3, n=1500):
+        with e.create_conversation(system_message=system, max_output_tokens=n, sampler_config=litert_lm.SamplerConfig(seed=seed, **SET)) as c:
             r = c.send_message(prompt)
         return "".join(p.get("text", "") for p in r["content"]).strip()
-    if which == "szavak":
-        NAMES = "Kelemen Judit, Barta László, Fekete Ádám, Vörös Eszter, Kovács Anna"
-        W = [("Vöröseszter", "Vöröseszter február végéig időpontot foglal a szervizben.", "Vörös Eszter"), ("lejára", "Két autónak márciusban lejára a műszaki vizsgája.", "lejár"),
-          ("útutatót", "Kovács Anna január 19-ig megírja a felhasználói útutatót.", "útmutatót"), ("raktárgyányzása", "Az első téma a raktárgyányzása, ezt a programot januárban indítjuk.", "?"),
-          ("húszadikáig", "Bence minden hónap húszadikáig elküldi a beosztást.", "huszadikáig"), ("Zömbik", "Zömbik Tamás holnap felhívja a festőt.", "Zömbik"),
-          ("Kovácsanna", "Kovácsanna elkészíti a leltárt.", "Kovács Anna"), ("döntötünk", "Erről ma nem döntötünk.", "döntöttünk"), ("késélyezése", "A fűtés késélyezése miatt az árut nem tudjuk átvinni.", "késése"),
-          ("Vöröseszternek", "Szóljatok Vöröseszternek is.", "Vörös Eszternek"), ("vonalkódolvasora", "Kérünk árajánlatot két vonalkódolvasora.", "vonalkódolvasóra"), ("NovaTék", "A NovaTék pénteken szállít.", "NovaTék")]
-        def cand(w):
-            r = subprocess.run(["hunspell", "-a", "-i", "utf-8", "-d", "app/src/main/assets/spell/hu_HU"], input=w, capture_output=True, text=True).stdout
-            m = re.search(r"^& .*?: (.*)$", r, re.M); c = m.group(1).split(", ")[:5] if m else []
-            ok = lambda x: not subprocess.run(["hunspell", "-l", "-i", "utf-8", "-d", "app/src/main/assets/spell/hu_HU"], input=x, capture_output=True, text=True).stdout.strip()
-            if ok(w[:-1]): c.insert(0, w[:-1])
-            for k in range(3, len(w) - 2):
-                a, b = w[:k], w[k:]
-                b = b.capitalize() if w[0].isupper() else b
-                if ok(a) and ok(b): c.insert(0, a + " " + b)
-            return list(dict.fromkeys(c))[:8]
-        for w, sent, want in W:
-            c = cand(w)
-            a1 = ask(f"""A beszédfelismerő ezt a mondatot írta le, de a „{w}” szó nincs benne a magyar szótárban. Lehet elírás, fölösleges betű vagy két egybeírt szó, például egy név. A megbeszélés résztvevői: {NAMES}.
-Írd le a teljes mondatot helyesen. Csak a hibás szót javítsd, a többit hagyd változatlanul. Csak a mondatot írd le.
+    if which == "kerdes":
+        for title, a, b, task, want in (("JEG5", "Barta László", "Fekete Ádám", "megrendeli a teherautót", 2), ("HOSSZU", "Lengyel István", "Szűcs Dóra", "megrendeli a polcokat és a pultot", 2), ("REJTETT", "Hegedűs Márta", "Oláh Nóra", "összeállít egy kérdőívet", 2)):
+            for x, y, w in ((a, b, want), (b, a, 3 - want)):
+                print(f"### kerdes {title} várt {w}: " + ask(f"""Leirat:
+{T[title][0]}
 
-{sent}""", SET["moho"][0], n=80)
-            a2 = ask(f"""Melyik illik a mondatba a „{w}” helyére? Az eredeti szó nincs a szótárban, félrehallás.
-Mondat: {sent}
-Lehetőségek:
-""" + "\n".join(f"{k+1}. {x}" for k, x in enumerate(c)) + """
-0. egyik sem
-Csak a számot írd le.""", SET["moho"][0], n=8) if c else "-"
-            print(f"### szavak {w} (jó: {want})\n  MONDAT: {a1}\n  VÁLASZTÁS: {a2} ebből: {c}", flush=True)
+Kérdés: a megbeszélés végén kinek a feladata ez: „{task}”?
+1. {x}
+2. {y}
+3. mindkettőjüké
+Csak a számot írd le.""", n=5), flush=True)
+        both = "Megbeszéltük, hogy Kiss Anna és Nagy Péter együtt megírja a jelentést péntekig. Anna a szöveget, Péter a táblázatokat készíti."
+        print("### kerdes KÖZÖS várt 3: " + ask(f"""Leirat:
+{both}
+
+Kérdés: a megbeszélés végén kinek a feladata ez: „megírja a jelentést”?
+1. Kiss Anna
+2. Nagy Péter
+3. mindkettőjüké
+Csak a számot írd le.""", n=5), flush=True)
         sys.exit()
-    s, seeds = SET[which]; tot = {}
-    for v, ins in (("P2", P2), ("P3", P3)):
-        for title, (txt, good, bad) in T.items():
-            for seed in range(seeds):
-                out = ask(ins + "\n\nSzöveg:\n" + txt, s, seed)
-                miss = [g for g in good if not re.search(g, out, re.I)]; nw = nonwords(out)
-                a = tot.setdefault(v, [0, 0, 0]); a[0] += len(good) - len(miss); a[1] += len(good); a[2] += len(nw)
-                risk = re.search(r"(?s)Kockázatok:\*\*(.*?)(\n\*\*|$)", out)
-                print(f"### {which} {v} {title} #{seed}: {len(good)-len(miss)}/{len(good)}, nem szó: {nw}, hiányzik: {miss}\nKOCK: {risk.group(1).strip() if risk else '-'}\n", flush=True)
-    print(f"### ÖSSZ {which} {tot}", flush=True)
+    ok = bad_n = n = 0
+    for title, (txt, good, bad) in T.items():
+        for seed in (0, 1):
+            src = txt.replace("Rendben, olvasom.", "Rendben, olvasom.") + (" Eddig tart leállíthatod! Köszönöm szépen, szervusztok!" if seed and title == "JEG5" else "")
+            out = ask(V[which] + "\n\nSzöveg:\n" + src, seed)
+            miss = [g for g in good if not re.search(g, out, re.I)]; wrong = [b for b in bad if re.search(b, out, re.I)]
+            leak = [x for x in ("Vida", "Pál Rita", "Bíró", "sátor", "zenekar") if x in out]
+            ok += len(good) - len(miss); n += len(good); bad_n += len(wrong) + len(leak)
+            q = re.search(r"(?s)(\*\*Kockázatok.*)", out)
+            print(f"### {which} {title} #{seed}: {len(good)-len(miss)}/{len(good)}, HIBÁS {wrong} {leak}, hiányzik {miss}\n{q.group(1) if q and title in ('JEG5','JEG4') else ''}\n", flush=True)
+    print(f"### ÖSSZ {which}: {ok}/{n}, hibás {bad_n}", flush=True)
