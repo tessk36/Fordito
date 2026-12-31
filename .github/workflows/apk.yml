@@ -4,7 +4,7 @@ on:
     branches: [assistens-1.2]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write   # a kiadás (Release) feltöltéséhez
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -48,3 +48,13 @@ jobs:
           name: AssiSten-s-1.2.0-teszt
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Kiadás közvetlen APK-linkkel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=assistens-1.2.0-teszt
+          cp app/build/outputs/apk/debug/*.apk AssiSten-s-1.2.0-teszt.apk
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
+            --title "AssiSten-s 1.2.0 teszt" \
+            --notes "Tesztváltozat. Külön appként települ. A Whisper- és a Gemma-modellt az appban kell importálni. Snapdragon 8 Gen 1 vagy újabb kell hozzá."
+          gh release upload "$TAG" AssiSten-s-1.2.0-teszt.apk --clobber
