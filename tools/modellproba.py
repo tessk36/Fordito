@@ -63,12 +63,13 @@ with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=819
         with e.create_conversation(system_message=system, max_output_tokens=n + (1600 if think else 0), sampler_config=SC(seed=3, **s), **kw) as c:
             r = c.send_message(prompt); tok = getattr(c, "token_count", "?")
         return "".join(p.get("text", "") for p in r["content"]).strip(), tok
-    runs = [("P2moho", P2, GR, 0, False), ("P2", P2, S03, 0, False)] + ([("P1moho", P1, GR, 0, False), ("P2gondol", P2, GR, 0, True)] if "E4B" in name else [])
-    for v, ins, s, bl, th in runs:
-        for title, (txt, good, bad) in T.items():
-            if bl and title != "HOSSZU": continue
-            t = time.time(); src = txt
-            if bl: src = "\n".join(ask(block + "\n\nRészlet:\n" + b, s)[0] for b in split(txt, bl))
-            out, tok = ask(ins + "\n\nSzöveg:\n" + src, s, th)
-            miss = [g for g in good if not re.search(g, out, re.I)]; wrong = [b for b in bad if re.search(b, out, re.I)]
-            print(f"### {name} {v} {title}: {len(good)-len(miss)}/{len(good)} tény, token {tok}, {time.time()-t:.0f} mp, hiányzik {miss}, hibás {wrong}\n{out}\n", flush=True)
+    TASKS = """Sorold fel a megbeszélés leiratából az ÖSSZES vállalást és kiosztott feladatot. Menj végig a szövegen az elejétől a végéig, egyet se hagyj ki; egy embernek több feladata is lehet. Az ismétlődő teendő is feladat.
+Minden sor ilyen legyen: * Vezetéknév Keresztnév: mit csinál meg – határidő
+Ha a felelős vagy a határidő közben megváltozott, csak a végleges szerepeljen. A határidőt csak akkor írd oda, ha elhangzott. Harmadik személyben írj („megírja”, „beszél”). Csak a listát írd le, semmi mást."""
+    def pat(g): return r"^\*|" in g or re.match(r"\w+ ?\w*\.\*", g)
+    for title, (txt, good, bad) in T.items():
+        gt = [g for g in good if re.match(r"(Kovács|Tóth|Szabó|Farkas|Szűcs|Balogh|Molnár|Dóra|Bence|Lengyel|Fodor|Hegedűs|Oláh|Simon)", g)]
+        for label, ss in (("moho", GR), ("t03", S03)):
+            t = time.time(); out, tok = ask(TASKS + "\n\nSzöveg:\n" + txt, ss, False, 700)
+            miss = [g for g in gt if not re.search(g, out, re.I)]
+            print(f"### {name} FELADAT-{label} {title}: {len(gt)-len(miss)}/{len(gt)} tény, token {tok}, {time.time()-t:.0f} mp, hiányzik {miss}\n{out}\n", flush=True)
