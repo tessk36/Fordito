@@ -33,6 +33,8 @@ class KbTest {
         assertTrue(ok.found); assertEquals("Január 31-ig kell elkészíteni [1].", ok.text); assertEquals(chunks[2], ok.sources.single()); assertNull(ok.warning)
         assertTrue(KbAnswer.read("Február 28-ig [3].", chunks).warning!!.contains("28"))
         assertFalse(KbAnswer.read("Nincs benne.", chunks).found)
+        assertTrue(KbAnswer.read("Nincs benne.", chunks).sources.isEmpty())
+        assertEquals(listOf(chunks[3]), KbAnswer.read("Nincs benne [4]", chunks).sources)
     }
 
     @Test fun badPdfTextIsRecognised() {

@@ -155,7 +155,7 @@ fun AskScreen(startNoteId: Long?, onBack: () -> Unit) {
 
 @Composable
 private fun TurnCard(t: Turn) {
-    var open by remember(t) { mutableStateOf(false) }
+    var open by remember(t) { mutableStateOf(t.result?.found == false) }
     Column {
         Text(t.question, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))

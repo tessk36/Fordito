@@ -19,10 +19,11 @@ object KbAnswer {
 
     fun read(answer: String, parts: List<Chunk>): Result {
         val a = answer.replace("**", "").trim()
-        if (a.isBlank() || KbSearch.fold(a).contains(KbSearch.fold(NOT_FOUND)))
-            return Result("Ebben az anyagban nem találtam erről szóló részt.", emptyList(), false)
         val cited = CITE.findAll(a).flatMap { it.groupValues[1].split(',') }.mapNotNull { it.trim().toIntOrNull()?.minus(1) }
             .filter { it in parts.indices }.distinct().toList()
+        if (a.isBlank() || KbSearch.fold(a).startsWith(KbSearch.fold(NOT_FOUND)))
+            return if (cited.isEmpty()) Result("Ebben az anyagban nem találtam erről szóló részt.", emptyList(), false)
+            else Result("Egyértelmű választ nem találtam, de ezek a részek foglalkoznak vele:", cited.map { parts[it] }, false)
         val used = cited.map { parts[it] }.ifEmpty { parts.take(2) }
         val text = CITE.replace(a) { m ->
             m.groupValues[1].split(',').mapNotNull { n -> cited.indexOf((n.trim().toIntOrNull() ?: 0) - 1).takeIf { it >= 0 }?.plus(1) }
