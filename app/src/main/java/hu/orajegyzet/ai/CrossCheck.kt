@@ -18,7 +18,7 @@ object CrossCheck {
 
         // 0. Megszólításból ismert vállalás, amely kimaradt (1.4.7): „Dani, mi a helyzet? … Jó, kérek egy ajánlatot péntekig.”
         for (c in Speakers.commitments(source)) {
-            val covered = SummaryTidy.tasks(out).any { it.person == c.person && SummaryTidy.mentions(c.sentence, it.task) }
+            val covered = SummaryTidy.tasks(out).any { it.person == c.person && (SummaryTidy.mentions(c.sentence, it.task) || SummaryTidy.sameJob(it, c)) }
             log("Vállalás: ${c.line}${if (covered) " (megvan)" else " (pótolva)"}")
             if (!covered) out = SummaryTidy.addTask(out, c.line)
         }

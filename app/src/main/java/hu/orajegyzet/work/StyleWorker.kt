@@ -92,6 +92,7 @@ class StyleWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 warning = listOfNotNull(warning, st.warning).joinToString(" ").ifBlank { null }
             }
             if (checked != null && style == SummaryStyles.Style.MINUTES && engine != SummaryEngine.EXTRACTIVE) text = tidy.minutes(text, checked)
+            if (engine != SummaryEngine.EXTRACTIVE) text = tidy.language(text, source)
             val title = "$type · ${SummaryEngine.label(engine)}"
             if (OfflinePipeline.echoesPrompt(text, instruction)) {
                 StyleJobs.set(noteId, StyleJobs.State(title, "Az összefoglaló nem sikerült, próbáld újra.", false))

@@ -106,7 +106,7 @@ Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat
             **Tárgy:** egy sor.
             **Résztvevők:** csak akik a szövegben név szerint szerepelnek (ha nincs: „nem rögzített”).
             **Napirendi pontok:** számozott lista.
-            **Elhangzottak:** napirendi pontonként, múlt időben, harmadik személyben, tárgyszerű mondatokban.
+            **Elhangzottak:** napirendi pontonként, rövid, egyszerű mondatokban, harmadik személyben. Ami ezután lesz, azt jövő vagy jelen időben írd („a találkozó május 3-án lesz”, „Nagy Éva péntekig elküldi”), ne múlt időben. A lehetőség maradjon feltételes („ha …, akkor …”). Lehetőleg a szövegben elhangzott szavakat használd.
             **Határozatok:** számozott lista (ha nincs: „nem született határozat”).
             **Felelősök és határidők:** lista „feladat – felelős – határidő” formában.
             Részletes legyen: ne vond össze a napirendi pontokat.
@@ -123,6 +123,7 @@ Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat
         Style.DETAILED -> """
             Részletes jegyzetet készíts: témakörönként „##” alcím, alatta felsorolásban a lényeges
             állítások, adatok, példák és érvek. A végén: **Kulcsfogalmak:** vesszővel elválasztva.
+            Harmadik személyben írj. A lehetőség maradjon feltételes („ha …, akkor …”). Lehetőleg a szövegben elhangzott szavakat használd.
             Ne rövidíts: minden érdemi témát vegyél fel, a sorrend kövesse az elhangzottakat.
         """.trimIndent() + RULES
     }

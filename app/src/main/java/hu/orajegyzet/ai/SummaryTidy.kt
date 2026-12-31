@@ -37,7 +37,7 @@ object SummaryTidy {
             val subject = Regex("Melyik (\\p{L}{4,})").find(l)?.groupValues?.get(1)
             if (EMPTY_QUESTION.containsMatchIn(l) || (subject != null && known.none { it.startsWith(subject.lowercase().take(6)) })) out = removeLine(out, l)
         }
-        return dropEmptySections(out)
+        return language(dropEmptySections(out), source)
     }
 
     private fun dropEmptySections(text: String): String {
@@ -185,6 +185,28 @@ object SummaryTidy {
         val start = lines.indexOfFirst { HEADER.find(it)?.groupValues?.get(1)?.trim(' ', ':').equals(title, true) && BULLET.find(it) == null }
         if (start < 0) return emptyList()
         return lines.drop(start + 1).takeWhile { it.isBlank() || BULLET.find(it) != null || HEADER.find(it) == null }.filter { it.isNotBlank() }
+    }
+
+    /** Ugyanaz a vállalás más szavakkal: azonos határidő és közös tárgy („ajánlat” – „árajánlat”) (1.4.8). */
+    fun sameJob(t: Task, c: Speakers.Commitment): Boolean {
+        val due = c.line.substringAfterLast(" – ", "").lowercase()
+        if (due.isEmpty() || due.take(6) !in t.line.lowercase()) return false
+        val long = { s: String -> WORD.findAll(s.lowercase()).map { it.value }.filter { it.length >= 5 }.map { it.take(maxOf(5, it.length - 2)) }.toList() }
+        val a = long(t.task); val b = long(c.line.substringAfter(": ").substringBeforeLast(" – "))
+        return a.any { x -> b.any { y -> x in y || y in x } }
+    }
+
+    private val PLANNED = Regex("(\\d+-(?:[aáeé]n|j[aáeé]n)) tartogat(?:ott)?(?!\\p{L})")
+
+    /** A modell két gyakori nyelvi botlása (1.4.8): „vendégkel” a leiratban „vendéggel”; „március 18-án tartogatott” → „lesz”. */
+    fun language(text: String, source: String): String {
+        val withEnding = WORD.findAll(source).map { it.value }.filter { it.length >= 6 && (it.endsWith("al") || it.endsWith("el")) }.toSet()
+        val fixed = WORD.replace(text) { m ->
+            val w = m.value
+            if (w.length < 6 || w in withEnding || !(w.endsWith("al") || w.endsWith("el"))) w
+            else withEnding.firstOrNull { it.length == w.length && it.dropLast(3) == w.dropLast(3) && it.takeLast(2) == w.takeLast(2) } ?: w
+        }
+        return PLANNED.replace(fixed, "$1 lesz")
     }
 
     fun addTask(text: String, line: String): String {

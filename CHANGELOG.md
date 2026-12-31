@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.8 teszt (versionCode 37) – Dupla feladat, jegyzőkönyv nyelvezete
+
+- Az „ajánlat” és az „árajánlat” ugyanaz a vállalás, ha az ember és a határidő is egyezik: nem kerül be kétszer.
+- **Jegyzőkönyv, Részletes jegyzet:** a jövőbeli esemény nem múlt idejű, a kockázat feltételes marad.
+- „vendégkel” → „vendéggel” (a leirat alapján), „18-án tartogatott” → „18-án lesz”.
+
 ## 1.4.7 teszt (versionCode 36) – Egy ellenőrzött lista minden gombhoz
 
 - **Teendők, Vezetői, Jegyzőkönyv:** a feladat, a döntés és a nyitott kérdés az ellenőrzött összefoglalóból jön, így nem térnek el egymástól. A Teendők és a Vezetői azonnal kész.
