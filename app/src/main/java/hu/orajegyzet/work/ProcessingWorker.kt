@@ -85,14 +85,15 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             }
             val gemini = plan.summary == Step.GEMINI
             dao.update(note.copy(status = NoteStatus.PROCESSING,
-                progress = if (gemini) "Összefoglaló: Gemini" else "Összefoglaló előkészítése…"))
+                progress = if (gemini) "Összefoglaló: Gemini" else "Összefoglaló előkészítése…", error = ""))
             return try {
                 val pipeline = if (gemini)
                     GeminiPipeline(settings.geminiApiKey, settings.geminiModel)
                 else OfflinePipeline(applicationContext, settings.useGemma,
                     summaryBlockChars = settings.summaryBlockChars, onProgress = step)
                 val r = withTimeout(20 * 60_000L) {
-                    pipeline.resummarize(note.transcript, note.subject, dateLabel, note.lessonId != null)
+                    if (gemini) geminiSummary(settings, note.transcript, note.subject, dateLabel, note.lessonId != null)
+                    else pipeline.resummarize(note.transcript, note.subject, dateLabel, note.lessonId != null)
                 }
                 dao.update(note.copy(status = NoteStatus.DONE, summary = r.summary,
                     // 1.3.9: a gyanús szavak mögé zárójelben javaslat kerülhet
@@ -105,8 +106,9 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 if (waited) saveExtracted(db, note, r)
                 Result.success()
             } catch (e: TimeoutCancellationException) {
-                dao.update(note.copy(status = NoteStatus.DONE, progress = null,
-                    error = "Az újra-összefoglalás túl sokáig tartott."))
+                // 1.4.4: a régi figyelmeztetés ne maradjon ott a valódi ok helyett
+                dao.update(note.copy(status = NoteStatus.DONE, progress = null, error = "",
+                    summaryWarning = "Az új összefoglaló túl sokáig tartott, az előző látható. Próbáld újra."))
                 Result.failure()
             } catch (e: CancellationException) {
                 throw e
@@ -115,8 +117,8 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     dao.update(note.copy(status = NoteStatus.DONE, progress = null, summaryWarning = WAITING))
                     return Result.retry()
                 }
-                dao.update(note.copy(status = NoteStatus.DONE, progress = null,
-                    error = "Újra-összefoglalás hiba: ${e.message}"))
+                dao.update(note.copy(status = NoteStatus.DONE, progress = null, error = "",
+                    summaryWarning = "Az új összefoglaló nem készült el (${if (gemini) "Gemini" else "Gemma"}: ${e.message}). Az előző látható, próbáld újra."))
                 Result.failure()
             }
         }
@@ -171,8 +173,8 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         validTranscript = offline.transcribeOnly(audio.absolutePath)
                     }
                 }
-                val full = res.copy(transcript = validTranscript.ifBlank { note.transcript },
-                    engine = res.engine ?: SummaryEngine.GEMINI)
+                val full = structured(settings, res.copy(transcript = validTranscript.ifBlank { note.transcript },
+                    engine = res.engine ?: SummaryEngine.GEMINI))
                 if (settings.summaryEnabled) full else transcriptOnly(full.transcript)
             } else if (audio != null && audio.exists()) {
                 val pipeline = OfflinePipeline(
@@ -199,8 +201,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         }
                         Step.GEMINI -> if (transcript.isBlank()) extract(transcript, "A leirat üres, nincs mit összefoglalni.")
                             else try {
-                                GeminiPipeline(settings.geminiApiKey, settings.geminiModel)
-                                    .resummarize(transcript, note.subject, dateLabel, note.lessonId != null)
+                                geminiSummary(settings, transcript, note.subject, dateLabel, note.lessonId != null)
                                     .copy(engine = SummaryEngine.GEMINI)
                             } catch (e: CancellationException) {
                                 throw e
@@ -266,6 +267,29 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         r.tasks.forEach { task -> db.ganttTaskDao().insert(task.copy(projectId = targetProjectId)) }
     }
 
+    /** Gemini-összefoglaló a leiratból; átmeneti hibánál (túlterhelés, hálózat) egyszer újrapróbálja (1.4.4). */
+    private suspend fun geminiSummary(s: hu.orajegyzet.data.AppSettings, transcript: String, subject: String, date: String, lesson: Boolean): NoteResult {
+        val call = suspend { GeminiPipeline(s.geminiApiKey, s.geminiModel).resummarize(transcript, subject, date, lesson) }
+        val r = try { call() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            val passing = e is java.io.IOException || (e as? hu.orajegyzet.ai.GeminiHttpException)?.code in listOf(429, 500, 503)
+            if (!passing) throw e
+            kotlinx.coroutines.delay(4_000)
+            call()
+        }
+        return structured(s, r)
+    }
+
+    /** 1.4.4: a Gemini is ugyanazt a kötött szerkezetet adja, mint a Gemma (név szerinti feladatok, döntések, nyitott kérdések). */
+    private fun structured(s: hu.orajegyzet.data.AppSettings, r: NoteResult): NoteResult {
+        if (r.transcript.isBlank()) return r
+        val text = runCatching {
+            GeminiPipeline(s.geminiApiKey, s.geminiModel).generateFreeText(hu.orajegyzet.ai.SummaryStyles.DEFAULT,
+                hu.orajegyzet.ai.SummaryTidy.fixMishearings(hu.orajegyzet.ai.SpellFix.resolved(r.transcript)))
+        }.onFailure { Log.w("FuleloAI", "kötött Gemini-összefoglaló: ${it.message}") }.getOrNull()
+        if (text.isNullOrBlank()) return r
+        return r.copy(summary = hu.orajegyzet.ai.SummaryTidy.tidy(text.trim()), structured = "", keywords = emptyList())
+    }
+
     private fun transcriptOnly(transcript: String) = NoteResult(transcript, "", "", emptyList())
 
     /** Leirat + helyi kivonat, az okkal együtt. */
@@ -298,7 +322,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         /** A várakozó jegyzet haladás-szövegének eleje; a lista ebből tudja, hogy gombot kell mutatnia. */
         const val PAUSED = "⏸"
         const val WAITING = "Az összefoglaló a hálózatra vár, magától elkészül. Addig kivonat látható."
-        const val NO_KEY = "Nincs megadva Gemini API-kulcs (Beállítások), ezért kivonat készült."
+        const val NO_KEY = "Nincs elmentett Gemini API-kulcs (Beállítások → Gemini, majd Mentés), ezért nem készült új összefoglaló."
         const val FG_ID = 4242
 
         /** Folytatás, amint van megfelelő hálózat. */

@@ -467,7 +467,7 @@ fun TodayScreen(
                                 Spacer(Modifier.height(4.dp))
                                 EngineBadge(n.summaryEngine)
                                 Spacer(Modifier.height(4.dp))
-                                Text(n.summary.ifBlank { "(csak leirat)" }.take(140) + if (n.summary.length > 140) "…" else "",
+                                Text(n.summary.replace("**", "").ifBlank { "(csak leirat)" }.take(140) + if (n.summary.length > 140) "…" else "",
                                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -735,7 +735,13 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                             if (job.running) {
                                 ProcessingIndicator(label = job.text)
                                 Text("Közben nyugodtan kiléphetsz, a háttérben is elkészül.", fontSize = 12.sp)
-                            } else MarkdownText(job.text)
+                            } else {
+                                MarkdownText(job.text)
+                                TextButton(onClick = {
+                                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                        .setPrimaryClip(ClipData.newPlainText(job.title, job.text))
+                                }) { Text("Ennek a másolása") }
+                            }
                         }
                     }
                 }
@@ -805,12 +811,9 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                     }
                 }
             } else {
-                if (n.status == NoteStatus.PROCESSING || n.status == NoteStatus.QUEUED) {
-                    item { ProcessingIndicator(label = n.progress) }
-                }
                 if (suspects.isNotEmpty() && !busy) item { SuspectWordsCard(suspects, remember(n.transcript) { hu.orajegyzet.ai.SpellFix.notes(n.transcript) }) { pickedWord = it } }
                 if (n.summary.isNotBlank()) {
-                    item { Text(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "Kivonat a leiratból (nem AI)" else "Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
+                    item { Text(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "Kivonat a leiratból (nem AI)" else if (busy) "Előző összefoglaló (az új most készül)" else "Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
                     item { MarkdownText(n.summary, marked = marked) }
                 }
                 if (n.summaryEngine != hu.orajegyzet.ai.SummaryEngine.GEMMA && n.structured.isNotBlank()) {

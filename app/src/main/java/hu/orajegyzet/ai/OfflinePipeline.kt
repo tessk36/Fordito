@@ -210,33 +210,18 @@ class OfflinePipeline(
      * a leiratban kimondottan nyitva hagyott kérdés. Rövid, egyértelmű kérdésekre a kis modell megbízhatóbb.
      */
     private suspend fun crossCheck(session: GemmaSession, summary: String, source: String, deadline: Long): String {
-        var out = summary
-        val ask: suspend (String, Int) -> String? = { prompt, tokens ->
-            if (System.currentTimeMillis() > deadline || !fitsTokens(prompt, session.contextTokens)) null
-            else runCatching { session.generate(prompt, 60_000L, maxOutputTokens = tokens).trim() }.getOrNull()
-        }
         onProgress?.invoke("Összefoglaló: ellenőrzés")
-        for (d in SummaryTidy.duplicateTasks(out).take(4)) {
-            when (ask(SummaryStyles.ownerPrompt(source, d.task, d.personA, d.personB), 5)?.firstOrNull { it.isDigit() }) {
-                '1' -> out = SummaryTidy.removeLine(out, d.lineB)
-                '2' -> out = SummaryTidy.removeLine(out, d.lineA)
-                else -> Unit
-            }
-        }
-        // 1.4.2: átadott munka, amely az összefoglalóban a régi felelősnél maradt
-        val names = (SpellFix.names(source) + SummaryTidy.tasks(out).map { it.person }).distinct()
-        for ((sentence, context) in SummaryTidy.handovers(source).take(4)) {
-            val owner = ask(SummaryStyles.handoverPrompt(sentence, context), 60)?.let { SummaryTidy.newOwner(it, names) } ?: continue
-            for (t in SummaryTidy.tasks(out).filter { it.person != owner && SummaryTidy.mentions(context, it.task) }.take(3)) {
-                if (ask(SummaryStyles.ownerPrompt(context, t.task, t.person, owner), 5)?.firstOrNull { it.isDigit() } == '2')
-                    out = SummaryTidy.reassign(out, t, owner)
-            }
-        }
         val glossary = hu.orajegyzet.data.Settings.get(ctx).whisperGlossary
-        for ((sentence, context) in SummaryTidy.undecided(source).take(8)) {
-            val q = ask(SummaryStyles.openQuestionPrompt(sentence, context), 60) ?: continue
-            if (SpellChecker.unknownWords(ctx, q, glossary).none { it[0].isLowerCase() }) out = SummaryTidy.addQuestion(out, q)
-        }
+        val log = StringBuilder()
+        val out = CrossCheck.run(summary, source,
+            ask = { prompt, tokens ->
+                if (System.currentTimeMillis() > deadline || !fitsTokens(prompt, session.contextTokens)) null
+                else runCatching { session.generate(prompt, 60_000L, maxOutputTokens = tokens).trim() }
+                    .onFailure { log.append("HIBA: ${it.message}\n") }.getOrNull()
+            },
+            acceptQuestion = { q -> SpellChecker.unknownWords(ctx, q, glossary).none { it[0].isLowerCase() } },
+            log = { log.append(it).append('\n') })
+        runCatching { File(ctx.filesDir, CHECK_LOG).writeText(log.toString()) }
         return out
     }
 
@@ -629,6 +614,8 @@ class OfflinePipeline(
         fun tooShortMessage(clean: String): String =
             "A leirat túl rövid az AI-összefoglalóhoz (${clean.length} karakter, legalább $MIN_GEMMA_CHARS kell), kivonat készült."
         private const val STYLED_RESPONSE_TOKENS = 1200
+        /** A legutóbbi összefoglaló ellenőrzésének lépései (Beállítások → Haladó). */
+        const val CHECK_LOG = "utolso_ellenorzes.txt"
         private const val BLOCK_TIMEOUT_MS = 240_000L
         private const val TOTAL_SUMMARY_MS = 10 * 60_000L
 

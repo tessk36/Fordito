@@ -1,5 +1,13 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.4 teszt (versionCode 33) – Elveszett API-kulcs, átadott feladat, Gemini-összefoglaló
+
+- **Beállítások:** a „Frissítés” (modell-lista) és a modellimport már nem törli a még el nem mentett kulcsot és módot. A kulcs csillagozva látszik.
+- **Hibaüzenet:** ha az új összefoglaló nem készül el, a valódi ok látszik, nem egy korábbi figyelmeztetés. Átmeneti Gemini-hibánál az app egyszer újrapróbálja.
+- **Kimondott átadás** („ezt átveszi tőle Fekete Ádám”) modell nélkül, szabályból kerül az új felelőshöz.
+- **A Gemini is a kötött szerkezetet adja:** név szerinti feladatok, döntések, kockázatok, nyitott kérdések.
+- Feldolgozás közben egy állapotjelző van, és látszik, hogy az összefoglaló még az előző. Az ellenőrzés naplója másolható (Haladó).
+
 ## 1.4.3 teszt (versionCode 32) – Megnyitható feldolgozás közben
 
 - A készülő jegyzet a kezdőlapról és az előzményekből is megnyitható; a leirat már olvasható, a szerkesztés a befejezésig zárolva van.

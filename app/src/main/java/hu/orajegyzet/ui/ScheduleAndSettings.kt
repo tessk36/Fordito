@@ -190,7 +190,12 @@ fun SettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val saved by Settings.flow(ctx).collectAsState(initial = AppSettings())
-    var s by remember(saved) { mutableStateOf(saved) }
+    // 1.4.4: a háttérben mentett mezők (pl. modell-lista) nem írhatják felül a még el nem mentett kulcsot és módot
+    var s by remember { mutableStateOf(saved) }
+    LaunchedEffect(saved) {
+        s = s.copy(geminiModelsCache = saved.geminiModelsCache, gemmaModelName = saved.gemmaModelName,
+            whisperModelName = saved.whisperModelName, secretsLost = saved.secretsLost)
+    }
 
     var expAdvanced by remember { mutableStateOf(false) }
     var expDownloads by remember { mutableStateOf(false) }
@@ -364,6 +369,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                         value = s.geminiApiKey,
                         onValueChange = { s = s.copy(geminiApiKey = it.trim()) },
                         label = { Text("Gemini API-kulcs") },
+                        // képernyőképen se látszódjon; az utolsó 4 jel elég az azonosításhoz
+                        visualTransformation = { t ->
+                            val shown = if (t.text.length > 8) "•".repeat(t.text.length - 4) + t.text.takeLast(4) else t.text
+                            androidx.compose.ui.text.input.TransformedText(
+                                androidx.compose.ui.text.AnnotatedString(shown), androidx.compose.ui.text.input.OffsetMapping.Identity)
+                        },
                         trailingIcon = {
                             if (s.geminiApiKey.isNotEmpty()) {
                                 IconButton(onClick = { s = s.copy(geminiApiKey = "") }) {
@@ -640,6 +651,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
                 }
                 Text("AssiSten-s $version", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (expAdvanced) item {
+                TextButton(onClick = {
+                    val f = java.io.File(ctx.filesDir, hu.orajegyzet.ai.OfflinePipeline.CHECK_LOG)
+                    val text = if (f.exists()) f.readText() else "Még nem készült ellenőrzés."
+                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("ellenőrzés", text))
+                    scope.launch { snackbarHostState.showSnackbar("A legutóbbi összefoglaló ellenőrzésének naplója a vágólapon van.") }
+                }) { Text("Utolsó ellenőrzés naplójának másolása") }
             }
             if (expAdvanced) item {
                 OutlinedButton(

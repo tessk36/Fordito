@@ -62,6 +62,29 @@ object SummaryTidy {
             .map { s[it] to s.subList(maxOf(0, it - 5), minOf(s.size, it + 3)).joinToString(" ") }
     }
 
+    /** Kimondott átadás: a mondat, az új felelős, és a megelőző mondatok a legközelebbitől visszafelé. */
+    data class Handover(val sentence: String, val owner: String, val before: List<String>)
+
+    private val TAKES = Regex("átves|átváll", RegexOption.IGNORE_CASE)
+    private val FROM_HIM = Regex("(?<!\\p{L})(tőle|helyette)(?!\\p{L})", RegexOption.IGNORE_CASE)
+
+    /** „… ezért ezt átveszi tőle Fekete Ádám”: a mondat maga megnevezi, kihez kerül a munka (1.4.4). */
+    fun statedHandovers(source: String, names: Collection<String>): List<Handover> {
+        val s = source.split(Regex("(?<=[.!?])\\s+")).filter { it.isNotBlank() }
+        return s.indices.mapNotNull { i ->
+            if (!TAKES.containsMatchIn(s[i]) || !FROM_HIM.containsMatchIn(s[i])) return@mapNotNull null
+            val owner = names.filter { it in s[i] }.singleOrNull() ?: return@mapNotNull null
+            Handover(s[i], owner, listOf(s[i]) + s.subList(maxOf(0, i - 4), i).reversed())
+        }
+    }
+
+    /** Az átadott feladat sora: a legközelebbi korábbi mondaté, amely a régi felelőst és a feladatát is említi. */
+    fun taskHandedOver(text: String, h: Handover): Task? {
+        val all = tasks(text).filter { it.person != h.owner }
+        for (b in h.before) all.firstOrNull { t -> t.person in b && mentions(b, t.task) }?.let { return it }
+        return null
+    }
+
     /** A „feladat | régi | új” válaszból az új felelős teljes neve; null, ha nem volt átadás. */
     fun newOwner(answer: String, names: Collection<String>): String? {
         val who = answer.lines().first().split('|').takeIf { it.size == 3 }?.get(2)?.trim()?.trim('.') ?: return null
