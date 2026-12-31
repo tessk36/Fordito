@@ -70,7 +70,7 @@ Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat
             s to Regex("[\\p{L}\\p{Nd}]{4,}").findAll(s.lowercase()).count { it.value.take(5) in stems }
         }.filter { it.second > 0 }.sortedByDescending { it.second }.take(3).joinToString(" ") { it.first }
         return "Ebben a sorban hibás szó van: ${bad.joinToString(", ") { "„$it”" }}. Írd le újra a sort helyes, egyszerű " +
-            "magyarsággal. A jelentés, a nevek, a számok, a dátumok és a sor eleji jelölés maradjon. Csak az új sort írd le." +
+            "magyarsággal. A jelentés, a nevek, a számok és a dátumok maradjanak. Csak az új sort írd le." +
             "\n\nEredeti szöveg: $context\n\nJavítandó sor: $line"
     }
 

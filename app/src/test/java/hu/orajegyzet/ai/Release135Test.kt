@@ -29,4 +29,10 @@ class Release135Test {
 
     @Test fun sentenceShowsContext() =
         assertEquals("Vöröseszter időpontot foglal.", SpellWords.sentenceOf("Jó. Vöröseszter időpontot foglal. Vége.", "Vöröseszter"))
+
+    @Test fun markingIsKeptApart() {
+        assertEquals("**Lényeg:** " to "A program késik.", SpellWords.splitPrefix("**Lényeg:** A program késik."))
+        assertEquals("* " to "Kovács Anna: megírja", SpellWords.splitPrefix("* Kovács Anna: megírja"))
+        assertEquals("" to "Sima sor", SpellWords.splitPrefix("Sima sor"))
+    }
 }

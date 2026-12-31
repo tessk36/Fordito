@@ -29,6 +29,14 @@ object SpellWords {
         text.split(Regex("(?<=[.!?])\\s+|\\n+")).firstOrNull { s -> ranges(s).any { s.substring(it) == word } }
             ?.replace("**", "")?.trim()?.take(220) ?: ""
 
+    private val PREFIX = Regex("^\\s*(?:[*\\-•]\\s+)?(?:\\*\\*[^*]+\\*\\*:?\\s*)?")
+
+    /** A sor eleji jelölés („* ”, „**Lényeg:** ”) és a szöveg külön: a jelölést nem bízzuk a modellre. */
+    fun splitPrefix(line: String): Pair<String, String> {
+        val p = PREFIX.find(line)?.value.orEmpty()
+        return p to line.substring(p.length)
+    }
+
     /** Az újraírt sor csak akkor jó, ha a számai és a nagybetűs szavai ugyanazok, és a hossza is hasonló. */
     fun sameFacts(old: String, new: String): Boolean {
         val numbers = { s: String -> Regex("\\d+").findAll(s).map { it.value }.toList() }

@@ -203,18 +203,20 @@ class OfflinePipeline(
      * a nevek és a számok nem változtak, és nincs benne ismeretlen szó; különben az eredeti marad, és a képernyőn kiemelve látszik.
      */
     private suspend fun fixUnknownWords(session: GemmaSession, text: String, source: String, deadline: Long): String {
-        val glossary = whisperPrompt
+        val glossary = hu.orajegyzet.data.Settings.get(ctx).whisperGlossary
         var left = 5
-        return text.lines().map { line ->
+        return text.lines().map { full ->
+            val (prefix, line) = SpellWords.splitPrefix(full)
             // a nagybetűs ismeretlen szó többnyire név: azt a Gemma ne írja át
             val bad = SpellChecker.unknownWords(ctx, line, glossary).filter { it[0].isLowerCase() }
-            if (bad.isEmpty() || left <= 0 || System.currentTimeMillis() > deadline) return@map line
+            if (bad.isEmpty() || left <= 0 || System.currentTimeMillis() > deadline) return@map full
             left--
             onProgress?.invoke("Összefoglaló: nyelvi javítás")
             val fixed = runCatching {
                 session.generate(SummaryStyles.rewritePrompt(line, bad, source), 60_000L, maxOutputTokens = 200).trim()
-            }.getOrNull() ?: return@map line
-            if (SpellWords.sameFacts(line, fixed) && SpellChecker.unknownWords(ctx, fixed, glossary).isEmpty()) fixed else line
+                    .let { SpellWords.splitPrefix(it).second.trim() }
+            }.getOrNull() ?: return@map full
+            if (SpellWords.sameFacts(line, fixed) && SpellChecker.unknownWords(ctx, fixed, glossary).isEmpty()) prefix + fixed else full
         }.joinToString("\n")
     }
 
