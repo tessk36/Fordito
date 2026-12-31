@@ -63,12 +63,16 @@ with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=819
         with e.create_conversation(system_message=system, max_output_tokens=n + (1600 if think else 0), sampler_config=SC(seed=3, **s), **kw) as c:
             r = c.send_message(prompt); tok = getattr(c, "token_count", "?")
         return "".join(p.get("text", "") for p in r["content"]).strip(), tok
-    big = "\n".join([T["HOSSZU"][0].rsplit("Van még valami?", 1)[0], "Itt van még a társasház ügye is.", T["REJTETT"][0], "Végül a raktár.", T["JEG4"][0].split("szöveget. ", 1)[1]])
-    good = [g for t in T.values() for g in t[1] if "január 14" not in g]
-    print(f"hossz: {len(big)} karakter")
-    for label, bl in (("egyben", 0), ("blokk2000", 2000), ("blokk6000", 6000)):
+    LINES = [("* A fűtés késélyezése miatt az érzékeny árut nem tudják átvinni.", "késélyezése", "Attól tartunk, hogy a fűtés nem készül el időben, és akkor az érzékeny árut nem tudjuk átvinni."),
+      ("**Lényeg:** A raktári program indulásának késleltése, a felhasználói útmutató elkészítése és az árajánlatok kérése volt a téma.", "késleltése", "A raktári program indulása január 22-ére csúszik, mert a győri hálózat még nem készült el. Kovács Anna január 19-ig megírja a felhasználói útmutatót."),
+      ("* Melyik helyszínen legyen a kerékpártároló (udvar vagy pincé)?", "pincé", "Többen szeretnék az udvarra, mások a pincébe."),
+      ("* Megállapodottuk, hogy a hirdetésre legfeljebb 150 ezer forintot költünk.", "Megállapodottuk", "Megállapodtunk, hogy a hirdetésre legfeljebb 150 ezer forintot költünk."),
+      ("* Kovács Anna: megírja a felhasználói útutatót – január 19-ig", "útutatót", "Kovács Anna január 19-ig megírja a felhasználói útutatót.")]
+    for line, w, src in LINES:
         t = time.time()
-        src = "\n".join(ask(block + "\n\nRészlet:\n" + b, S03)[0] for b in split(big, bl)) if bl else big
-        out, tok = ask(P2 + "\n\nSzöveg:\n" + src, S03)
-        miss = [g for g in good if not re.search(g, out, re.I)]
-        print(f"### {name} NAGY-{label}: {len(good)-len(miss)}/{len(good)} tény, token {tok}, {time.time()-t:.0f} mp, hiányzik {miss}\n{out}\n", flush=True)
+        out, tok = ask(f"""Ebben a sorban hibás szó van: „{w}”. Írd le újra a sort helyes, egyszerű magyarsággal. A jelentés, a nevek, a számok, a dátumok és a sor eleji jelölés maradjon. Csak az új sort írd le.
+
+Eredeti szöveg: {src}
+
+Javítandó sor: {line}""", GR, False, 150)
+        print(f"### {name} UJRAIRAS {w} {time.time()-t:.0f} mp\n{line}\n=> {out}\n", flush=True)
