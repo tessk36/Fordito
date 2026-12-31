@@ -32,7 +32,12 @@ Példa. Ha a szöveg ez: „A kerti ünnepség esőnap miatt június 9-re kerül
 A példa adatait ne használd fel.
 
 Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, egyszerű, természetes magyar mondatokat írj, igével: „a festék késik”, ne „a festék késése okán”. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
+P2 = P1.replace("egy ember és a vállalása, határidővel.", "egy ember és a vállalása, határidővel, harmadik személyben („megírja”, „beszél”)."
+  ).replace("amiről még nem döntöttek, teljes kérdő mondatban, a tárgyát megnevezve.", "minden, amit nyitva hagytak vagy későbbre halasztottak. Magát az eldöntendő kérdést írd le, a tárgyát megnevezve („Legyen-e …?”, „Melyik …?”), ne azt, hogy megállapodtak-e.")
+assert P2.count("Legyen-e") == 1 and "harmadik" in P2
 T = {}
+T["REJTETT"] = ("""Sziasztok, hallotok engem? Igen, hallunk. Jó, akkor kezdem. A lépcsőház felújításáról és a kerékpártárolóról lesz szó, meg a közös költségről. Először a lépcsőház. Két ajánlat jött, az egyik 2 millió 400 ezer, a másik 2 millió 100 ezer forint. Az olcsóbb cég csak májusban tudna kezdeni, a drágább már áprilisban. Hegedűs Márta szerint várjuk meg az olcsóbbat. Én is ezt mondom. Szavazzunk. Hatan igen, egy nem. Akkor az olcsóbb céget bízzuk meg, májusi kezdéssel. A szerződést Fodor Gergely készíti elő február 20-ig. Rendben, bár inkább legyen február 25, mert előtte utazom. Jó, akkor 25-e. Hegedűs Márta addig bekéri a cég referenciáit. A kerékpártároló. Többen szeretnék az udvarra, mások a pincébe. A pince nedves, ott rozsdásodhatnak a biciklik. Ebben ma nem tudunk dönteni, kérdezzük meg a lakókat. Oláh Nóra összeállít egy kérdőívet, és március 1-jén kiküldi mindenkinek. A közös költség április 1-től 8 százalékkal emelkedik, ezt megszavaztuk. Azt viszont még nem tudjuk, honnan lesz pénz a kapu javítására. A biztosító sem válaszolt még, és ha nem fizet, az egész nekünk marad. Simon Pál, te beszélsz velük? Igen, hétfőn felhívom a biztosítót. A következő lakógyűlés március 18-án este hatkor lesz. Köszönöm, sziasztok.""",
+ [r"Fodor Gergely.*szerződés.*február 25", r"Hegedűs Márta.*referenci", r"Oláh Nóra.*kérdőív.*március 1", r"Simon Pál.*biztosító.*hétfő", r"(?s)Döntések.*(olcsóbb|100)", r"8 ?(százalék|%)", r"(?s)Nyitott.*(kerékpár|udvar|pince)", r"(?s)Nyitott.*kapu", r"(?s)Kockázat.*biztosító", r"március 18"], [r"február 20", r"Megállapodtak-e"])
 T["JEG4"] = ("""A... mondhatod. Rendben, várom. Mehet, mondjad a halandzsát vagy a szöveget. A heti megbeszélésen három dolgot beszéltünk meg. A raktári program indulása január 22-ére csúszik, mert a győri hálózat még nem készült el. Kovács Anna január 19-ig megírja a felhasználói útutatót. Tóth Gábor jövő hétre bekér három árajánlatot két vonalkódolvasóra, de a vásárlásról még nem döntöttünk. Szabó Péter minden nap délután négykor jelentést küld a hálózat állapotáról. Eddig tart. Oké, köszönöm szépen, remélem, hogy ez elég lesz a teszteléshez, így ez a 41 másod fel.""",
  [r"Kovács Anna.*január 19", r"Tóth Gábor.*három árajánlat", r"Szabó Péter.*jelentés", r"január 22", r"győri", r"(?s)Nyitott.*(vonalkód|olvasó)"], [r"41", r"teszt"])
 T["HOSSZU"] = ("""Jó napot mindenkinek, köszönöm, hogy eljöttetek, akkor kezdjük is. Jelen van Molnár Katalin, Farkas Bence, Szűcs Dóra, Balogh Zoltán és jómagam, Lengyel István. Négy témánk van mára: a győri üzlet nyitása, a webáruház, a karácsonyi készlet maradéka és a munkaidő-beosztás.
@@ -58,12 +63,12 @@ with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=819
         with e.create_conversation(system_message=system, max_output_tokens=n + (1600 if think else 0), sampler_config=SC(seed=3, **s), **kw) as c:
             r = c.send_message(prompt); tok = getattr(c, "token_count", "?")
         return "".join(p.get("text", "") for p in r["content"]).strip(), tok
-    runs = [("P0", P0, S03, 0, False), ("P1", P1, S03, 0, False), ("P1moho", P1, GR, 0, False), ("P1gondol", P1, S03, 0, True), ("P1blokk2000", P1, S03, 2000, False)]
+    runs = [("P2moho", P2, GR, 0, False), ("P2", P2, S03, 0, False)] + ([("P1moho", P1, GR, 0, False), ("P2gondol", P2, GR, 0, True)] if "E4B" in name else [])
     for v, ins, s, bl, th in runs:
         for title, (txt, good, bad) in T.items():
             if bl and title != "HOSSZU": continue
             t = time.time(); src = txt
             if bl: src = "\n".join(ask(block + "\n\nRészlet:\n" + b, s)[0] for b in split(txt, bl))
             out, tok = ask(ins + "\n\nSzöveg:\n" + src, s, th)
-            miss = [g for g in good if not re.search(g, out)]; wrong = [b for b in bad if re.search(b, out)]
+            miss = [g for g in good if not re.search(g, out, re.I)]; wrong = [b for b in bad if re.search(b, out, re.I)]
             print(f"### {name} {v} {title}: {len(good)-len(miss)}/{len(good)} tény, token {tok}, {time.time()-t:.0f} mp, hiányzik {miss}, hibás {wrong}\n{out}\n", flush=True)
