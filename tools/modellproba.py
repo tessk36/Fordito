@@ -71,10 +71,35 @@ with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=819
             r = c.send_message(prompt)
         return "".join(p.get("text", "") for p in r["content"]).strip()
     if which == "szavak":
-        for w, sent in [("Vöröseszter", "Vöröseszter február végéig időpontot foglal a szervizben."), ("lejára", "Két autónak márciusban lejára a műszaki vizsgája."), ("útutatót", "Kovács Anna január 19-ig megírja a felhasználói útutatót."),
-            ("raktárgyányzása", "Az első téma a raktárgyányzása, ezt a programot januárban indítjuk."), ("húszadikáig", "Bence minden hónap húszadikáig elküldi a beosztást."), ("Zömbik", "Zömbik Tamás holnap felhívja a festőt."), ("Kovácsanna", "Kovácsanna elkészíti a leltárt."), ("döntötünk", "Erről ma nem döntötünk.")]:
-            print(f"### szavak {w} => " + ask(f"""Gépi leirat egyik mondata: „{sent}”
-Ebben a(z) „{w}” szó hibás: félrehallás vagy elírás, esetleg két egybeírt szó. Mi a helyes alakja ebben a mondatban? Csak a helyes szót vagy szavakat írd le, semmi mást. Ha a szó valószínűleg helyes név, írd le változatlanul.""", SET["moho"][0], n=30), flush=True)
+        NAMES = "Kelemen Judit, Barta László, Fekete Ádám, Vörös Eszter, Kovács Anna"
+        W = [("Vöröseszter", "Vöröseszter február végéig időpontot foglal a szervizben.", "Vörös Eszter"), ("lejára", "Két autónak márciusban lejára a műszaki vizsgája.", "lejár"),
+          ("útutatót", "Kovács Anna január 19-ig megírja a felhasználói útutatót.", "útmutatót"), ("raktárgyányzása", "Az első téma a raktárgyányzása, ezt a programot januárban indítjuk.", "?"),
+          ("húszadikáig", "Bence minden hónap húszadikáig elküldi a beosztást.", "huszadikáig"), ("Zömbik", "Zömbik Tamás holnap felhívja a festőt.", "Zömbik"),
+          ("Kovácsanna", "Kovácsanna elkészíti a leltárt.", "Kovács Anna"), ("döntötünk", "Erről ma nem döntötünk.", "döntöttünk"), ("késélyezése", "A fűtés késélyezése miatt az árut nem tudjuk átvinni.", "késése"),
+          ("Vöröseszternek", "Szóljatok Vöröseszternek is.", "Vörös Eszternek"), ("vonalkódolvasora", "Kérünk árajánlatot két vonalkódolvasora.", "vonalkódolvasóra"), ("NovaTék", "A NovaTék pénteken szállít.", "NovaTék")]
+        def cand(w):
+            r = subprocess.run(["hunspell", "-a", "-i", "utf-8", "-d", "app/src/main/assets/spell/hu_HU"], input=w, capture_output=True, text=True).stdout
+            m = re.search(r"^& .*?: (.*)$", r, re.M); c = m.group(1).split(", ")[:5] if m else []
+            ok = lambda x: not subprocess.run(["hunspell", "-l", "-i", "utf-8", "-d", "app/src/main/assets/spell/hu_HU"], input=x, capture_output=True, text=True).stdout.strip()
+            if ok(w[:-1]): c.insert(0, w[:-1])
+            for k in range(3, len(w) - 2):
+                a, b = w[:k], w[k:]
+                b = b.capitalize() if w[0].isupper() else b
+                if ok(a) and ok(b): c.insert(0, a + " " + b)
+            return list(dict.fromkeys(c))[:8]
+        for w, sent, want in W:
+            c = cand(w)
+            a1 = ask(f"""A beszédfelismerő ezt a mondatot írta le, de a „{w}” szó nincs benne a magyar szótárban. Lehet elírás, fölösleges betű vagy két egybeírt szó, például egy név. A megbeszélés résztvevői: {NAMES}.
+Írd le a teljes mondatot helyesen. Csak a hibás szót javítsd, a többit hagyd változatlanul. Csak a mondatot írd le.
+
+{sent}""", SET["moho"][0], n=80)
+            a2 = ask(f"""Melyik illik a mondatba a „{w}” helyére? Az eredeti szó nincs a szótárban, félrehallás.
+Mondat: {sent}
+Lehetőségek:
+""" + "\n".join(f"{k+1}. {x}" for k, x in enumerate(c)) + """
+0. egyik sem
+Csak a számot írd le.""", SET["moho"][0], n=8) if c else "-"
+            print(f"### szavak {w} (jó: {want})\n  MONDAT: {a1}\n  VÁLASZTÁS: {a2} ebből: {c}", flush=True)
         sys.exit()
     s, seeds = SET[which]; tot = {}
     for v, ins in (("P2", P2), ("P3", P3)):

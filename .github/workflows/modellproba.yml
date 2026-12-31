@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mit: [t03, t01, moho, szavak]
+        mit: [szavak]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
