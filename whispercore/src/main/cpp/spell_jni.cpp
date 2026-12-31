@@ -14,7 +14,6 @@ static std::string toStr(JNIEnv *env, jbyteArray a) {
 extern "C" JNIEXPORT jlong JNICALL
 Java_hu_orajegyzet_ai_SpellNative_open(JNIEnv *env, jobject, jbyteArray aff, jbyteArray dic) {
     auto *h = new Hunspell(toStr(env, aff).c_str(), toStr(env, dic).c_str());
-    h->remove("lejára");   // régies alak: mai szövegben szinte mindig a „lejár” elírása
     return reinterpret_cast<jlong>(h);
 }
 

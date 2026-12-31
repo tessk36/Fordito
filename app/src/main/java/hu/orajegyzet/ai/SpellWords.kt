@@ -20,6 +20,9 @@ object SpellWords {
     fun glossaryWords(glossary: String): List<String> =
         glossary.split(Regex("[^\\p{L}-]+")).filter { it.length >= 3 }.map { it.lowercase() }
 
+    /** Régies alakok, amelyeket a szótár elfogad, de mai leiratban szinte biztosan félrehallások. */
+    val SUSPICIOUS = setOf("lejára")
+
     /** Egész szavas csere, minden előfordulásnál. */
     fun replaceWord(text: String, wrong: String, right: String): String =
         Regex("(?<![\\p{L}\\p{Nd}])" + Regex.escape(wrong) + "(?![\\p{L}\\p{Nd}])").replace(text) { right }

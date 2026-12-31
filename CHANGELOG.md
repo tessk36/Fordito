@@ -1,5 +1,9 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.7 teszt (versionCode 26)
+
+- A „lejára” (régies alak) is gyanúsnak számít.
+
 ## 1.3.6 teszt (versionCode 25)
 
 - Az újraírt sor megtartja a felsorolásjelet és a címet; a saját szótár szavait a Gemma nem írja át.

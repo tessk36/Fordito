@@ -51,7 +51,7 @@ object SpellChecker {
         if (text.isBlank() || !ready(ctx)) return emptyList()
         val own = SpellWords.glossaryWords(glossary)
         return SpellWords.ranges(text).map { text.substring(it) }.distinct()
-            .filter { !SpellNative.check(handle, it.toByteArray()) && !SpellWords.inGlossary(it, own) }
+            .filter { (it.lowercase() in SpellWords.SUSPICIOUS || !SpellNative.check(handle, it.toByteArray())) && !SpellWords.inGlossary(it, own) }
     }
 
     @Synchronized
