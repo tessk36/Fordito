@@ -18,4 +18,4 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install -q litert-lm==0.21.0
       - run: curl -fsSL --retry 3 -o /tmp/m.litertlm "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e/gemma-4-E4B-it.litertlm" && echo "### ${{ matrix.mit }} $(uname -m) $(stat -c %s /tmp/m.litertlm) $(sha256sum /tmp/m.litertlm)"
-      - run: sudo apt-get install -y -q hunspell >/dev/null && python tools/valasztas.py /tmp/m.litertlm
+      - run: sudo apt-get install -y -q hunspell >/dev/null && python tools/jeg3.py /tmp/m.litertlm
