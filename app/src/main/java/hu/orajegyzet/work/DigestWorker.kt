@@ -41,7 +41,7 @@ class DigestWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                     n.startMin / 60, n.startMin % 60, n.endMin / 60, n.endMin % 60))
                 appendLine("-".repeat(40))
                 appendLine(n.summary.ifBlank { "(nincs összefoglaló)" })
-                if (n.keywords.isNotBlank()) appendLine("\nKulcsfogalmak: ${n.keywords}")
+                if (n.summaryEngine != hu.orajegyzet.ai.SummaryEngine.GEMMA && n.keywords.isNotBlank()) appendLine("\nKulcsfogalmak: ${n.keywords}")
             }
             appendLine()
             appendLine("— ÓraJegyzet · a teljes jegyzetek az alkalmazásban olvashatók")

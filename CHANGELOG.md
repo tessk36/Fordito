@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.4 teszt (versionCode 23) – Finomított Gemma-utasítás, hosszabb szöveg egyben
+
+- Új összefoglaló-utasítás, valódi E4B-vel mérve: a megváltozott határidőből és felelősből a végleges kerül be, a nyitott kérdés megnevezi a tárgyát, a kockázat nem ismétli a döntést.
+- A decemberi Gemma-fájlokkal kétszer akkora keret: a hosszabb megbeszélés is egyben, darabolás nélkül fér be.
+- Gemma-összefoglalónál a „Jegyzet” és a „Kulcsfogalmak” rész nem jelenik meg.
+
 ## 1.3.3 teszt (versionCode 22) – Sérült modellfájl felismerése
 
 - Importáláskor és sikertelen modelltesztnél az app összeveti a Gemma-fájlt a Google eredetijének SHA-256 ujjlenyomatával, és kimondja, ha sérült.

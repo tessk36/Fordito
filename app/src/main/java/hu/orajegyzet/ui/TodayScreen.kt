@@ -496,8 +496,8 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
         if (n.docCode.isNotBlank()) append("DOK. KÓD: ").append(n.docCode).append("\n")
         append(n.subject).append(" · ").append(n.dateIso).append("\n\n")
         if (n.summary.isNotBlank()) append(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "KIVONAT (NEM AI)\n" else "ÖSSZEFOGLALÓ\n").append(n.summary).append("\n\n")
-        if (n.structured.isNotBlank()) append("JEGYZET\n").append(n.structured).append("\n\n")
-        if (n.keywords.isNotBlank()) append("KULCSFOGALMAK\n").append(n.keywords).append("\n\n")
+        if (n.summaryEngine != hu.orajegyzet.ai.SummaryEngine.GEMMA && n.structured.isNotBlank()) append("JEGYZET\n").append(n.structured).append("\n\n")
+        if (n.summaryEngine != hu.orajegyzet.ai.SummaryEngine.GEMMA && n.keywords.isNotBlank()) append("KULCSFOGALMAK\n").append(n.keywords).append("\n\n")
         if (n.transcript.isNotBlank()) append("LEIRAT\n").append(n.transcript)
     }
 
@@ -775,11 +775,11 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                     item { Text(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "Kivonat a leiratból (nem AI)" else "Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
                     item { MarkdownText(n.summary) }
                 }
-                if (n.structured.isNotBlank()) {
+                if (n.summaryEngine != hu.orajegyzet.ai.SummaryEngine.GEMMA && n.structured.isNotBlank()) {
                     item { Text("Jegyzet", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
                     item { MarkdownText(n.structured) }
                 }
-                if (n.keywords.isNotBlank()) {
+                if (n.summaryEngine != hu.orajegyzet.ai.SummaryEngine.GEMMA && n.keywords.isNotBlank()) {
                     item { Text("Kulcsfogalmak", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
                     item { Text(n.keywords) }
                 }

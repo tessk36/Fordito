@@ -39,27 +39,29 @@ object SummaryStyles {
      * megbízhatóan minden ember feladatát (valódi modellel mérve: tools/modellproba.py a modellproba ágon).
      */
     private const val EXAMPLE = """
-Példa. Ha a szöveg ez: „A kerti ünnepség esőnap miatt június 9-re került át. Pál Rita keddig megrendeli a sátrat. Bíró Ádám hetente locsol. A zenekarról még nem döntöttünk.”, akkor a válasz:
-**Lényeg:** A kerti ünnepség új időpontjáról, az előkészületekről és a zenekarról volt szó.
+Példa. Ha a szöveg ez: „A kerti ünnepség esőnap miatt június 9-re került át. Pál Rita keddig megrendeli a sátrat. Bíró Ádám hetente locsol. Félek, hogy kevés lesz a szék. Zenekart is hívnánk, de erről még nem döntöttünk.”, akkor a válasz:
+**Lényeg:** A kerti ünnepség az eső miatt június 9-re került át. Szó volt még az előkészületekről és a zenekarról.
 **Feladatok:**
 * Pál Rita: megrendeli a sátrat – keddig
 * Bíró Ádám: locsol – hetente
 **Döntések:**
-* Az ünnepség az eső miatt június 9-re került át.
+* Az ünnepség az eső miatt június 9-én lesz.
+**Kockázatok:**
+* Kevés lehet a szék.
 **Nyitott kérdések:**
-* Melyik zenekar játsszon az ünnepségen?
+* Hívjanak-e zenekart az ünnepségre?
 A példa adatait ne használd fel.
 """
 
     const val DEFAULT = """Készíts emlékeztetőt a megbeszélés leiratából, ezzel a szerkezettel:
-**Lényeg:** egy-két mondat, amely megnevezi az összes témát.
-**Feladatok:** minden sor egy ember és a vállalása, határidővel. Mindenki szerepeljen, aki vállalt valamit.
+**Lényeg:** egy-két gördülékeny mondat: milyen témákról volt szó, és mi a legfontosabb eredmény.
+**Feladatok:** minden sor egy ember és a vállalása, határidővel, harmadik személyben („megírja”, „beszél”). Mindenki szerepeljen, aki vállalt valamit. Ha a felelős vagy a határidő közben megváltozott, csak a végleges szerepeljen.
 **Döntések:** amiben megállapodtak, vagy ami megváltozott, az okával. A személyes feladatokat ide ne írd.
-**Kockázatok:** ami gondot vagy késést okozhat.
-**Nyitott kérdések:** amiről még nem döntöttek.
+**Kockázatok:** ami ezután gondot vagy késést okozhat. A döntéseket itt ne ismételd meg.
+**Nyitott kérdések:** minden, amit nyitva hagytak vagy későbbre halasztottak. Magát az eldöntendő kérdést írd le, a tárgyát megnevezve („Legyen-e …?”, „Melyik …?”), ne azt, hogy megállapodtak-e.
 **Következő megbeszélés:** csak akkor, ha elhangzott az időpontja.
 $EXAMPLE
-Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, hibátlan magyar mondatokat írj. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
+Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, egyszerű, természetes magyar mondatokat írj, igével: „a festék késik”, ne „a festék késése okán”. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
 
     /** Az utasítás a mintapélda nélkül: a példa nevei a válaszban kitaláltnak számítanak. */
     fun withoutExample(instruction: String): String = instruction.replace(EXAMPLE, "\n")
