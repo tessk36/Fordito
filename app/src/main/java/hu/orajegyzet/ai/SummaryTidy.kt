@@ -109,9 +109,16 @@ object SummaryTidy {
     }
 
     /** A feladat átírása az új felelősre; ha nála már szerepel, a régi sor törlődik. */
-    fun reassign(text: String, task: Task, owner: String): String =
-        if (tasks(text).any { it.person == owner && same(it.task, task.task) }) removeLine(text, task.line)
-        else text.lines().joinToString("\n") { if (it == task.line) it.replaceFirst(task.person, owner) else it }
+    fun reassign(text: String, task: Task, owner: String, note: Boolean = false): String {
+        val old = task.task.trim().trimEnd('.')
+        val moved = task.line.replaceFirst(task.person, owner)
+            .let { if (note && old.isNotEmpty()) it.replaceFirst(old, "$old (${task.person} helyett)") else it }
+        val own = tasks(text).firstOrNull { it.person == owner && same(it.task, task.task) }
+        // ha az új felelős sorából hiányzik a határidő, a régi sor marad meg az új névvel
+        if (own != null && (" – " in own.line || " – " !in task.line)) return removeLine(text, task.line)
+        val base = if (own != null) removeLine(text, own.line) else text
+        return base.lines().joinToString("\n") { if (it == task.line) moved else it }
+    }
 
     private fun section(text: String, title: String): List<String> {
         val lines = text.lines()

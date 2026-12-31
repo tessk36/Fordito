@@ -94,7 +94,7 @@ class OfflinePipeline(
 
         // 1.3: kötött szerkezet (döntések, feladatok, kockázatok…), mert ebben megmaradnak a nevek és a dátumok
         wordFixes = emptyMap()
-        val style = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(clean), fixWords = true)
+        val style = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(clean), check = true)
         val text = if (style.engine == SummaryEngine.GEMMA) SummaryTidy.tidy(style.text) else style.text
         return NoteResult(SpellFix.annotate(transcript, wordFixes), text, notes, keywords, engine = style.engine, warning = style.warning)
     }
@@ -104,12 +104,12 @@ class OfflinePipeline(
 
     /** Teendők Gemmával: ugyanaz az ellenőrzött feladatlista, mint az összefoglalóban, táblázatban (1.4.4). */
     suspend fun gemmaActions(transcript: String): StyleResult {
-        val r = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(transcript.trim()), fixWords = true)
+        val r = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(transcript.trim()), check = true)
         return if (r.engine == SummaryEngine.GEMMA) r.copy(text = SummaryTidy.actionTable(SummaryTidy.tidy(r.text))) else r
     }
 
     /** Stílusgombok offline összefoglalója (hosszú leiratnál blokkonként, map-reduce). */
-    suspend fun gemmaStyle(instruction: String, transcript: String, fixWords: Boolean = false): StyleResult {
+    suspend fun gemmaStyle(instruction: String, transcript: String, check: Boolean = false): StyleResult {
         val clean = SpellFix.resolved(transcript.trim())
         if (clean.isBlank()) return StyleResult("(Üres leirat.)", SummaryEngine.EXTRACTIVE, "A leirat üres.")
         if (isTooShortForGemma(clean)) {
@@ -118,7 +118,7 @@ class OfflinePipeline(
         val gemmaFile = GemmaModel.file(ctx)
             ?: return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "Nincs telepítve Gemma-modell (Beállítások → Modellek), kivonat készült.")
-        val result = gemmaMutex.withLock { gemmaSummarize(instruction, clean, gemmaFile, styled = true, fixWords = fixWords) }
+        val result = gemmaMutex.withLock { gemmaSummarize(instruction, clean, gemmaFile, styled = true, fixWords = true, check = check) }
         if (result.engine == SummaryEngine.GEMMA && echoesPrompt(result.text, SummaryStyles.withoutExample(instruction))) {
             return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "A Gemma a kérést ismételte vissza, kivonat készült. Próbáld újra.")
@@ -133,7 +133,7 @@ class OfflinePipeline(
      * A modell a teljes folyamat alatt EGYSZER töltődik be.
      */
     private suspend fun gemmaSummarize(
-        instruction: String, original: String, gemmaFile: File, styled: Boolean = false, fixWords: Boolean = false
+        instruction: String, original: String, gemmaFile: File, styled: Boolean = false, fixWords: Boolean = false, check: Boolean = false
     ): StyleResult {
         var clean = original
         val fallback = { why: String ->
@@ -188,7 +188,7 @@ class OfflinePipeline(
             }
             val finalText = text ?: ""
             val processed = fixUnknownWords(session, cleanLoops(finalText), clean, deadline)
-                .let { if (fixWords) crossCheck(session, it, clean, deadline) else it }
+                .let { if (check) crossCheck(session, it, clean, deadline) else it }
             if (finalText.isNotBlank() && GemmaCheck.looksGibberish(finalText))
                 return fallback("A Gemma értelmetlen szöveget írt, ezért elvetettem. Futtasd a Gemma modell tesztet " +
                     "(Beállítások → Modellek). Kivonat látható.")

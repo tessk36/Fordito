@@ -20,7 +20,7 @@ class Release144Test {
     """.trimIndent()
 
     private fun check(s: String) {
-        assertTrue(s, "* Fekete Ádám: megrendeli a teherautót – január 20-áig" in s)
+        assertTrue(s, "* Fekete Ádám: megrendeli a teherautót (Barta László helyett) – január 20-áig" in s)
         assertFalse(s, "Barta László: megrendeli" in s)
         assertTrue(s, "Barta László: leadja" in s); assertTrue(s, "Kelemen Judit: elkészíti" in s)
     }
@@ -37,10 +37,16 @@ class Release144Test {
 
     @Test fun actionTableHasOneTruckRow() = runBlocking {
         val t = SummaryTidy.actionTable(CrossCheck.run(summary, source, { _, _ -> null }, { true }))
-        assertTrue(t, "| 1 | megrendeli a teherautót | Fekete Ádám | január 20-áig |" in t)
+        assertTrue(t, "| 1 | megrendeli a teherautót (Barta László helyett) | Fekete Ádám | január 20-áig |" in t)
         assertEquals(t, 1, Regex("teherautó").findAll(t).count())
         assertEquals(t, 6, t.lines().size)
         assertEquals("A szövegben nem hangzott el teendő.", SummaryTidy.actionTable("**Lényeg:** semmi."))
+    }
+
+    @Test fun deadlineSurvivesWhenNewOwnerLineHasNone() = runBlocking {
+        val s = summary.replace("* Kelemen", "* Fekete Ádám: átveszi a teherautó megrendelését\n* Kelemen")
+        val out = CrossCheck.run(s, source, { _, _ -> null }, { true })
+        check(out); assertEquals(out, 1, Regex("teherautó").findAll(out).count())
     }
 
     @Test fun indirectHandoverIsConfirmedByModel() = runBlocking {
@@ -48,7 +54,7 @@ class Release144Test {
         val out = CrossCheck.run("**Feladatok:**\n* Lengyel István: megrendeli a polcokat", src, { p, _ ->
             if ("Átvette-e" in p) "feladat | én | Dóra" else "2"
         }, { true })
-        assertEquals("**Feladatok:**\n* Szűcs Dóra: megrendeli a polcokat", out)
+        assertEquals("**Feladatok:**\n* Szűcs Dóra: megrendeli a polcokat (Lengyel István helyett)", out)
     }
 
     @Test fun pickingUpAParcelIsNotAHandover() = runBlocking {

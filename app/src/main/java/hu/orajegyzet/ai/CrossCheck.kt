@@ -21,7 +21,7 @@ object CrossCheck {
         for (h in SummaryTidy.statedHandovers(source, names)) {
             val t = SummaryTidy.taskHandedOver(out, h)
             log("Kimondott átadás: „${h.sentence}” → ${h.owner}; feladat: ${t?.line ?: "nincs ilyen sor"}")
-            if (t != null) { out = SummaryTidy.reassign(out, t, h.owner); settled += h.sentence }
+            if (t != null) { out = SummaryTidy.reassign(out, t, h.owner, note = true); settled += h.sentence }
         }
         // 2. Ugyanaz a feladat két embernél
         for (d in SummaryTidy.duplicateTasks(out).take(4)) {
@@ -42,7 +42,7 @@ object CrossCheck {
             for (t in SummaryTidy.tasks(out).filter { it.person != owner && SummaryTidy.mentions(context, it.task) }.take(3)) {
                 val who = ask(SummaryStyles.ownerPrompt(context, t.task, t.person, owner), 5)
                 log("Kié: ${t.task} (1 ${t.person}, 2 $owner) → $who")
-                if (digit(who) == '2') out = SummaryTidy.reassign(out, t, owner)
+                if (digit(who) == '2') out = SummaryTidy.reassign(out, t, owner, note = true)
             }
         }
         // 4. Kimondottan nyitva hagyott kérdések

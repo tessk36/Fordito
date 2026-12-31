@@ -6,6 +6,8 @@
 - **Hibaüzenet:** ha az új összefoglaló nem készül el, a valódi ok látszik, nem egy korábbi figyelmeztetés. Átmeneti Gemini-hibánál az app egyszer újrapróbálja.
 - **Kimondott átadás** („ezt átveszi tőle Fekete Ádám”) modell nélkül, szabályból kerül az új felelőshöz.
 - **Teendők gomb Gemmával:** az ellenőrzött feladatlistából készül a táblázat, így az átadott feladat egyszer, az új felelőssel szerepel, és felelős nélküli, értelmetlen sor nem kerül bele.
+- Átadott feladatnál látszik, ki helyett vette át az új felelős („Barta László helyett”).
+- **Jegyzőkönyv és a többi típus:** a félrehallott szavak javítása itt is lefut.
 - **Leirat javítása feldolgozás közben:** a kész összefoglaló már nem írja vissza a régi leiratot.
 - **A Gemini is a kötött szerkezetet adja:** név szerinti feladatok, döntések, kockázatok, nyitott kérdések.
 - Feldolgozás közben egy állapotjelző van, és látszik, hogy az összefoglaló még az előző. Az ellenőrzés naplója másolható (Haladó).
