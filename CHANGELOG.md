@@ -1,5 +1,9 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.5 teszt (versionCode 34) – Nyitómondat
+
+- A félrehallott nyitószó („Kézni a heti megbeszélést”) már a leiratban „Kezdjük” lesz, de csak mondat elején, megbeszélés, értekezlet, egyeztetés, tárgyalás vagy ülés előtt.
+
 ## 1.4.4 teszt (versionCode 33) – Elveszett API-kulcs, átadott feladat, Gemini-összefoglaló
 
 - **Beállítások:** a „Frissítés” (modell-lista) és a modellimport már nem törli a még el nem mentett kulcsot és módot. A kulcs csillagozva látszik.

@@ -27,6 +27,16 @@ object SpellWords {
     fun replaceWord(text: String, wrong: String, right: String): String =
         Regex("(?<![\\p{L}\\p{Nd}])" + Regex.escape(wrong) + "(?![\\p{L}\\p{Nd}])(?: \\([\\p{L}][\\p{L} -]{0,40}\\?\\))?").replace(text) { right }
 
+    private val OPENING = Regex("(?<![\\p{L}])(?<=^|[.!?…]\\s)(K[eé][zs]\\p{L}{1,6})(?=,?\\s+(?:a|az)\\s+(?:\\p{L}+\\s+){0,2}" +
+        "(?:megbeszélés|értekezlet|egyeztetés|tárgyalás|ülés)\\p{L}*)")
+    private val REAL = listOf("kezdj", "kezdem", "kezdi", "kezdt", "kezdő", "kezdet", "kezdhet", "kezdőd", "kezel", "kezes", "kész", "késett", "késik",
+        "késle", "késő", "késve", "később", "kézi", "kézb")
+
+    /** „Kézni a heti megbeszélést” → „Kezdjük …”: gyakori nyitómondat; csak mondat elején és megbeszélés előtt (1.4.5). */
+    fun fixOpening(text: String): String = OPENING.replace(text) { m ->
+        if (REAL.any { m.value.lowercase().startsWith(it) }) m.value else "Kezdjük"
+    }
+
     /** A szó mondata, hogy látszódjon a szövegkörnyezet. */
     fun sentenceOf(text: String, word: String): String =
         text.split(Regex("(?<=[.!?])\\s+|\\n+")).firstOrNull { s -> ranges(s).any { s.substring(it) == word } }

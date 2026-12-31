@@ -460,7 +460,7 @@ class OfflinePipeline(
                 withTimeout(6 * 60_000L) {
                     suspendCancellableCoroutine { cont ->
                         whisper.delegate = object : WhisperDelegate {
-                            override fun didTranscribe(text: String) { if (cont.isActive) cont.resume(text.trim()) }
+                            override fun didTranscribe(text: String) { if (cont.isActive) cont.resume(SpellWords.fixOpening(text.trim())) }
                             override fun failedToTranscribe(error: WhisperOperationError) { if (cont.isActive) cont.resumeWithException(error) }
                             override fun recordingFailed(error: WhisperOperationError) {}
                             override fun permissionRequestNeeded() {}
