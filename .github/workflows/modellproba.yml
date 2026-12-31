@@ -1,0 +1,27 @@
+name: Modellpróba
+on:
+  push:
+    branches: [modellproba]
+permissions:
+  contents: read
+jobs:
+  proba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nev: E4B-uj
+            url: https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e/gemma-4-E4B-it.litertlm
+          - nev: E4B-regi
+            url: https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/28299f30ee4d43294517a4ac93abd6163412f07f/gemma-4-E4B-it.litertlm
+          - nev: E2B-regi
+            url: https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/6e5c4f1e395deb959c494953478fa5cec4b8008f/gemma-4-E2B-it.litertlm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q litert-lm==0.21.0
+      - run: curl -fsSL --retry 3 -o /tmp/m.litertlm "${{ matrix.url }}" && ls -l /tmp/m.litertlm
+      - run: python tools/modellproba.py /tmp/m.litertlm "${{ matrix.nev }}"
