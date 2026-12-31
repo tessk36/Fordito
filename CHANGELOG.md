@@ -4,6 +4,7 @@
 
 - **Teendők, Vezetői, Jegyzőkönyv:** a feladat, a döntés és a nyitott kérdés az ellenőrzött összefoglalóból jön, így nem térnek el egymástól. A Teendők és a Vezetői azonnal kész.
 - **Ki vállalta:** a „Jó, kérek egy ajánlatot” mondathoz a megszólításból („Dani, mi a helyzet?”) kerül a név.
+- A kimaradt vállalást az app pótolja a feladatok közé; a nyitott kérdések pontosabb utasítást kaptak.
 - Értelmetlen nyitott kérdés és „nem döntöttek” típusú döntés kimarad; a feladat harmadik személyben áll; „kitartja az előadást. Azt még nem tudjuk” → „ki tartja”.
 
 ## 1.4.6 teszt (versionCode 35) – Szokatlan szavak

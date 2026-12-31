@@ -42,6 +42,21 @@ object Speakers {
         }
     }
 
+    data class Commitment(val person: String, val sentence: String, val line: String)
+
+    private val SAID = Regex("^(.*) – mondta (\\p{Lu}\\p{Ll}+ \\p{Lu}\\p{Ll}+)\\.$")
+    private val DUE = Regex("(?<!\\p{L})(minden \\p{L}+|(?:január|február|március|április|május|június|július|augusztus|szeptember|október|november|december) \\d+\\S*|" +
+        "(?:jövő )?\\p{L}{3,}ig|holnap)(?=[ ,]|$)", RegexOption.IGNORE_CASE)
+
+    /** A megszólításból azonosított vállalások, kész feladatsorként. */
+    fun commitments(prepared: String): List<Commitment> = prepared.split(SPLIT).mapNotNull { s ->
+        val (said, person) = SAID.find(s)?.destructured ?: return@mapNotNull null
+        val due = DUE.find(said)?.value
+        val what = thirdPerson((if (due != null) said.replaceFirst(due, "") else said).replace(REPLY, "").replace(Regex("(?<!\\p{L})én(?!\\p{L})"), ""))
+            .replace(Regex("\\s+"), " ").trim(' ', ',')
+        if (what.split(' ').size < 3) null else Commitment(person, said, "* $person: $what" + (due?.let { " – $it" } ?: ""))
+    }
+
     /** „foglalom le” → „foglalja le”, „kérek” → „kér”: a feladat harmadik személyben áll. */
     fun thirdPerson(task: String): String = FIRST.replace(task) { m ->
         val (stem, end) = m.destructured

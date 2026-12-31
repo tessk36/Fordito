@@ -32,10 +32,10 @@ object SummaryTidy {
         var out = text
         for (t in tasks(out)) out = out.replace(t.line, t.line.replace(t.task, Speakers.thirdPerson(t.task)))
         for (l in section(out, "Döntések")) if (NOT_DECIDED.containsMatchIn(l)) out = removeLine(out, l)
-        val known = stems(source)
+        val known = WORD.findAll(source.lowercase()).map { it.value }.toList()
         for (l in section(out, "Nyitott kérdések")) {
             val subject = Regex("Melyik (\\p{L}{4,})").find(l)?.groupValues?.get(1)
-            if (EMPTY_QUESTION.containsMatchIn(l) || (subject != null && subject.lowercase().take(5) !in known)) out = removeLine(out, l)
+            if (EMPTY_QUESTION.containsMatchIn(l) || (subject != null && known.none { it.startsWith(subject.lowercase().take(6)) })) out = removeLine(out, l)
         }
         return dropEmptySections(out)
     }
@@ -187,6 +187,11 @@ object SummaryTidy {
         return lines.drop(start + 1).takeWhile { it.isBlank() || BULLET.find(it) != null || HEADER.find(it) == null }.filter { it.isNotBlank() }
     }
 
+    fun addTask(text: String, line: String): String {
+        val last = tasks(text).lastOrNull() ?: return text
+        return text.lines().flatMap { if (it == last.line) listOf(it, line) else listOf(it) }.joinToString("\n")
+    }
+
     fun removeLine(text: String, line: String): String {
         val lines = text.lines().toMutableList(); lines.remove(line); return lines.joinToString("\n")
     }
@@ -197,7 +202,7 @@ object SummaryTidy {
     fun undecided(source: String): List<Pair<String, String>> {
         val s = source.split(Regex("(?<=[.!?])\\s+")).filter { it.isNotBlank() }
         return s.indices.filter { UNDECIDED.containsMatchIn(s[it]) }
-            .map { s[it] to s.subList(maxOf(0, it - 3), minOf(s.size, it + 2)).joinToString(" ") }
+            .map { s[it] to s.subList(maxOf(0, it - 5), minOf(s.size, it + 2)).joinToString(" ") }
     }
 
     private val FILLER = setOf("legye", "melyi", "vegyü", "kell", "dönte", "milye", "hogya", "honna", "lesz", "egy", "még", "fog", "vagy", "mikor")

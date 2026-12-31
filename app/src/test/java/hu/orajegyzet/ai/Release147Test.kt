@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 /** 1.4.7: a JEG-003 háromszereplős próba szó szerinti leiratából és összefoglalójából. */
 class Release147Test {
@@ -48,6 +49,13 @@ class Release147Test {
         assertFalse(o, "nem döntöttek" in o); assertFalse(o, "Melyik" in o); assertFalse(o, "Vegyünk-e" in o)
         assertTrue(o, "* Ki tartja az előadást?" in o); assertTrue(o, "**Következő megbeszélés:**" in o)
         assertFalse(SummaryTidy.polish(summary.replace("* Ki tartja az előadást?", "* Melyik helyzetben van?"), source).contains("Nyitott kérdések"))
+    }
+
+    @Test fun missingCommitmentIsAdded() = runBlocking {
+        val o = CrossCheck.run(summary, SummaryTidy.prepare(source), { _, _ -> null }, { true })
+        assertTrue(o, "* Takács Dániel: kér egy másik ajánlatot – péntekig" in o)
+        assertTrue(o, "* Molnár Péter: a honlap szövegeit megírja – január 20-án" in o)
+        assertEquals(o, 1, Regex("fényképeket").findAll(o).count())
     }
 
     @Test fun buttonsShareTheCheckedList() {

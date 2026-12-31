@@ -73,8 +73,9 @@ Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat
 
     fun openQuestionPrompt(sentence: String, context: String): String =
         "Részlet egy megbeszélésből: „$context”\n\nEbben a mondatban valami eldöntetlen maradt: „$sentence” Írd le egyetlen rövid " +
-            "kérdő mondatban, miről kell még dönteni. Nevezd meg a tárgyát, és csak a részletben elhangzott dolgokat használd " +
-            "(„Legyen-e …?”, „Vegyünk-e …?”, „Melyik …?”, „Ki …?”). Csak a kérdést írd le."
+            "kérdésként, miről kell később dönteni. A kérdés a dologról szóljon, ne a döntésről: a „döntés” és a „visszatér” szót ne használd. " +
+            "Ha két lehetőség közül kell választani, mindkettőt írd le („Felújítsuk a régit, vagy vegyünk újat?”, „Legyen-e …?”, „Ki …?”). " +
+            "Csak a részletben elhangzott dolgokat használd. Csak a kérdést írd le."
 
     fun rewritePrompt(line: String, bad: List<String>, source: String): String {
         // csak a sorhoz tartozó mondatok kellenek, különben a modell új tényeket venne át

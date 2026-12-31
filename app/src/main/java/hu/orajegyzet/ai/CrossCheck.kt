@@ -16,6 +16,12 @@ object CrossCheck {
         log("Nevek: ${names.joinToString()}")
         val digit = { s: String? -> s?.firstOrNull { it.isDigit() } }
 
+        // 0. Megszólításból ismert vállalás, amely kimaradt (1.4.7): „Dani, mi a helyzet? … Jó, kérek egy ajánlatot péntekig.”
+        for (c in Speakers.commitments(source)) {
+            val covered = SummaryTidy.tasks(out).any { it.person == c.person && SummaryTidy.mentions(c.sentence, it.task) }
+            log("Vállalás: ${c.line}${if (covered) " (megvan)" else " (pótolva)"}")
+            if (!covered) out = SummaryTidy.addTask(out, c.line)
+        }
         // 1. Kimondott átadás („ezt átveszi tőle X”): ehhez nem kell modell
         val settled = mutableSetOf<String>()
         for (h in SummaryTidy.statedHandovers(source, names)) {
