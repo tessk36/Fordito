@@ -79,21 +79,32 @@ with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=819
         with e.create_conversation(system_message=system, max_output_tokens=n, sampler_config=litert_lm.SamplerConfig(seed=seed, **SET)) as c:
             r = c.send_message(prompt)
         return "".join(p.get("text", "") for p in r["content"]).strip()
-    HAND = re.compile(r"átves|átváll|átad|helyett", re.I)
-    STA2 = """Kezdjük a raktárral. Megállapodtunk, hogy február 23-án költözünk. Barta László megrendeli a teherautót január 20-áig. László közben jelezte, hogy a jövő héten szabadságú van, ezért ezt átveszi tőle Fekete Ádám. A határidő marad. Kelemen Judit január 15-ig elkészíti a leltárt."""
-    CASES = {"STA2 (Barta->Fekete)": STA2, "HOSSZU (Lengyel->Szűcs)": T["HOSSZU"][0],
-      "csomag (nincs)": "Kiss Anna holnap átveszi a csomagot a postán. Nagy Péter megírja a jelentést. A kulcsot átadjuk a gondnoknak.",
-      "helyett (nincs)": "A régi nyomtató helyett újat veszünk. Kiss Anna bekéri az árakat.",
-      "atadas (Nagy->Kiss)": "Nagy Péter pénteken elviszi a mintákat a laborba. Péter, neked jó ez? Nem, aznap tárgyalok. Kiss Anna, meg tudod csinálni helyette? Igen, elviszem.",
-      "sajat (Kiss->Tóth)": "Kiss Anna írja a jegyzőkönyvet. Sok a dolgom, Gábor, átvennéd? Persze, átveszem, mondta Tóth Gábor, hétfőre kész."}
-    for name_, txt in CASES.items():
-        sents = re.split(r"(?<=[.!?])\s+", txt)
-        for k, x in enumerate(sents):
-            if not HAND.search(x): continue
-            ctx = " ".join(sents[max(0, k - 5):k + 3])
-            names = sorted(set(re.findall(r"(?<=[^.!?] )[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+ [A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+|^[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+ [A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+", txt)))
-            out = ask(f"""Részlet egy megbeszélésből: „{ctx}”
+    T["STA2"] = ("""Kézni a heti megbeszélést. Jelen van Kelemen Judit, Barta László, Fekete Ádám és Örös Eszter. Három témák van, az új raktár, a céges autók és a tavaszi kiállítás. Kezdjük a raktárral. A költözést eredetileg február 9-ére terveztük, de a padló burkolása késik. Megállapodtunk, hogy február 23-án költözünk. Barta László megrendeli a teherautót január 20-áig. László közben jelezte, hogy a jövő héten szabadságú van, ezért ezt átveszi tőle Fekete Ádám. A határidő marad. Kelemen Judit január 15-ig elkészíti a leltárt. Attól tartunk, hogy a fűtés nem készül el időben, és akkor az érzékeny árut nem tudjuk átvinni. A második téma a céges autók. Két autónak márciusban lejár a műszaki vizsgája. Vörös Eszter február végéig időpontot foglal a szervizben. Felmerült, hogy vegyünk-e egy elektromos autót. Az ára 14 millió forint lenne. Erről ma nem döntöttünk. Előbb megvárjuk a pályázat kiírását. A harmadik a tavaszi kiállítás. Úgy döntöttünk, hogy részt veszünk rajta, legfeljebb 600 ezer forintos kerettel. Barta László a szabadsága után január 18-áig leadja a jelentkezést. Kelemen Judit minden pénteken beszámol az előkészületekről. Azt még nem tudjuk ki fog a standon dolgozni. A következő megbeszélés január 13-án, délután két órakor lesz. Köszönöm mindenkinek!""", T["JEG5"][1], T["JEG5"][2])
+    RULE = " Csak a leiratban szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, hibátlan magyar sorokat írj. A felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ne írj bevezetőt."
+    FEL = """Gyűjtsd ki a megbeszélés leiratából az összes feladatot. Menj végig a leiraton mondatról mondatra. Feladat minden, amit valaki elvállalt, vagy amit rábíztak, az ismétlődő teendő is. Egy embernek több feladata is lehet.
+Soronként egy feladat: * Teljes Név: mit csinál meg – határidő
+Csak annak a neve álljon a sorban, akit a leirat a feladat elvégzőjeként megnevez. Ha valaki átveszi más feladatát, csak az új felelőst írd. Módosult határidőnél csak az új szerepeljen.
 
-Átvette-e valaki más feladatát ebben a mondatban: „{x}”? Ha nem egy ember munkája kerül át egy másik emberhez, csak ennyit írj: nincs
-Ha igen, egyetlen sort írj így: feladat | régi felelős teljes neve | új felelős teljes neve""", n=60)
-            print(f"### atadas {name_}: {x}\n   => {out}", flush=True)
+Példa. „Pál Rita keddig megrendeli a sátrat. Rita beteg, ezért ezt Vida Márk veszi át. Bíró Ádám hetente locsol. A sátor kék lesz.” Válasz:
+* Vida Márk: megrendeli a sátrat – keddig
+* Bíró Ádám: locsol – hetente
+A példa adatait ne használd fel.
+""" + RULE
+    DON = """Gyűjtsd ki a megbeszélés leiratából a döntéseket. Döntés, amiben a résztvevők megállapodtak, amit elfogadtak vagy megszavaztak, és ami megváltozott (új időpont, keret, ár). Az okát és az összeget is írd oda. Egy ember személyes feladata nem döntés, és amiről nem döntöttek, azt hagyd ki.
+Soronként egy döntés, így: * döntés
+""" + RULE
+    NOPLACE = lambda x: re.sub(r"\(.*?\)", "", x)
+    tot = {}
+    for title, (txt, good, bad) in T.items():
+        base = ask(P4 + "\n\nSzöveg:\n" + txt)
+        fel = ask(FEL + "\n\nLeirat:\n" + txt); don = ask(DON + "\n\nLeirat:\n" + txt)
+        # a külön futtatott részek a közös összefoglaló megfelelő részének helyére kerülnek
+        def put(t, head, body): return re.sub(r"(?s)(\*\*" + head + r":\*\*).*?(?=\n\*\*|$)", lambda m: m.group(1) + "\n" + body, t, count=1)
+        sep = put(put(base, "Feladatok", fel), "Döntések", don)
+        for label, out in (("egyben", base), ("külön", sep)):
+            miss = [g for g in good if not re.search(g, out, re.I)]; wrong = [b for b in bad if re.search(b, out, re.I)]
+            a = tot.setdefault(label, [0, 0, 0]); a[0] += len(good) - len(miss); a[1] += len(good); a[2] += len(wrong)
+            print(f"### {label} {title}: {len(good)-len(miss)}/{len(good)} HIBÁS {wrong} hiányzik {miss}")
+        m = re.search(r"(?s)\*\*Feladatok:\*\*(.*?)\*\*", base)
+        print(f"--- egyben feladat:{m.group(1) if m else '?'}\n--- külön feladat:\n{fel}\n--- külön döntés:\n{don}\n", flush=True)
+    print(f"### ÖSSZ {tot}", flush=True)

@@ -23,9 +23,9 @@ object SpellWords {
     /** Régies alakok, amelyeket a szótár elfogad, de mai leiratban szinte biztosan félrehallások. */
     val SUSPICIOUS = setOf("lejára")
 
-    /** Egész szavas csere, minden előfordulásnál. */
+    /** Egész szavas csere, minden előfordulásnál; a szó mögötti zárójeles javaslat is eltűnik. */
     fun replaceWord(text: String, wrong: String, right: String): String =
-        Regex("(?<![\\p{L}\\p{Nd}])" + Regex.escape(wrong) + "(?![\\p{L}\\p{Nd}])").replace(text) { right }
+        Regex("(?<![\\p{L}\\p{Nd}])" + Regex.escape(wrong) + "(?![\\p{L}\\p{Nd}])(?: \\([\\p{L}][\\p{L} -]{0,40}\\?\\))?").replace(text) { right }
 
     /** A szó mondata, hogy látszódjon a szövegkörnyezet. */
     fun sentenceOf(text: String, word: String): String =

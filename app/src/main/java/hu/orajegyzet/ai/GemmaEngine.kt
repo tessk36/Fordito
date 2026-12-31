@@ -203,7 +203,8 @@ class GemmaSession private constructor(
     private fun generateBlocking(instruction: String, maxOutputTokens: Int): String {
         val config = ConversationConfig(
             systemInstruction = Contents.of(SYSTEM_INSTRUCTION),
-            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.3),
+            // 1.3.9: mérés alapján (tools/modellproba.py, modellproba ág): 82/86 tény, a korábbi 0,3 / 40 mellett 76/86
+            samplerConfig = SamplerConfig(topK = 10, topP = 0.9, temperature = 0.1),
             maxOutputToken = maxOutputTokens   // 1.3: elszabadult válasz ne fusson a teljes keret végéig
         )
         return engine.createConversation(config).use { conversation ->
