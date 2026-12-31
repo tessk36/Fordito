@@ -182,6 +182,7 @@ class OfflinePipeline(
             }
             val finalText = text ?: ""
             val processed = fixUnknownWords(session, cleanLoops(finalText), clean, deadline)
+                .let { if (fixWords) crossCheck(session, it, clean, deadline) else it }
             if (finalText.isNotBlank() && GemmaCheck.looksGibberish(finalText))
                 return fallback("A Gemma értelmetlen szöveget írt, ezért elvetettem. Futtasd a Gemma modell tesztet " +
                     "(Beállítások → Modellek). Kivonat látható.")
@@ -203,6 +204,34 @@ class OfflinePipeline(
             session.close()
         }
     }
+
+    /**
+     * Célzott ellenőrzés a kész összefoglalón (1.4.1): kié végül a két embernél is szereplő feladat, és nem maradt-e ki
+     * a leiratban kimondottan nyitva hagyott kérdés. Rövid, egyértelmű kérdésekre a kis modell megbízhatóbb.
+     */
+    private suspend fun crossCheck(session: GemmaSession, summary: String, source: String, deadline: Long): String {
+        var out = summary
+        val ask: suspend (String, Int) -> String? = { prompt, tokens ->
+            if (System.currentTimeMillis() > deadline || !fitsTokens(prompt, session.contextTokens)) null
+            else runCatching { session.generate(prompt, 60_000L, maxOutputTokens = tokens).trim() }.getOrNull()
+        }
+        onProgress?.invoke("Összefoglaló: ellenőrzés")
+        for (d in SummaryTidy.duplicateTasks(out).take(4)) {
+            when (ask(SummaryStyles.ownerPrompt(source, d.task, d.personA, d.personB), 5)?.firstOrNull { it.isDigit() }) {
+                '1' -> out = SummaryTidy.removeLine(out, d.lineB)
+                '2' -> out = SummaryTidy.removeLine(out, d.lineA)
+                else -> Unit
+            }
+        }
+        val glossary = hu.orajegyzet.data.Settings.get(ctx).whisperGlossary
+        for ((sentence, context) in SummaryTidy.undecided(source).take(8)) {
+            val q = ask(SummaryStyles.openQuestionPrompt(sentence, context), 60) ?: continue
+            if (SpellChecker.unknownWords(ctx, q, glossary).none { it[0].isLowerCase() }) out = SummaryTidy.addQuestion(out, q)
+        }
+        return out
+    }
+
+    private fun fitsTokens(prompt: String, contextTokens: Int) = GemmaSession.estimateTokens(prompt) + 200 <= contextTokens
 
     /** A legutóbbi futás javaslatai: gyanús szó a leiratban → a Gemma szerint helyes alak (1.3.9). */
     private var wordFixes: Map<String, String> = emptyMap()

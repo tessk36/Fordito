@@ -29,6 +29,62 @@ object SummaryTidy {
         return small > 0 && x.count { it in y } >= small * 0.7
     }
 
+    /** Ugyanaz a feladat két embernél (1.4.1): gyakran átadott munka, ahol a régi felelős is bent maradt. */
+    data class Duplicate(val lineA: String, val personA: String, val lineB: String, val personB: String, val task: String)
+
+    fun duplicateTasks(text: String): List<Duplicate> {
+        val tasks = section(text, "Feladatok").mapNotNull { l ->
+            BULLET.find(l)?.groupValues?.get(1)?.let { b -> PERSON.find(b) }?.let { Triple(l, it.groupValues[1], it.groupValues[2]) }
+        }
+        val out = mutableListOf<Duplicate>()
+        for (i in tasks.indices) for (j in i + 1 until tasks.size) {
+            val (la, pa, ta) = tasks[i]; val (lb, pb, tb) = tasks[j]
+            val x = stems(ta); val y = stems(tb)
+            if (pa != pb && x.isNotEmpty() && x.count { it in y } >= maxOf(x.size, y.size) * 0.8)
+                out += Duplicate(la, pa, lb, pb, ta.substringBefore(" – "))
+        }
+        return out
+    }
+
+    private fun section(text: String, title: String): List<String> {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { HEADER.find(it)?.groupValues?.get(1)?.trim(' ', ':').equals(title, true) && BULLET.find(it) == null }
+        if (start < 0) return emptyList()
+        return lines.drop(start + 1).takeWhile { it.isBlank() || BULLET.find(it) != null || HEADER.find(it) == null }.filter { it.isNotBlank() }
+    }
+
+    fun removeLine(text: String, line: String): String {
+        val lines = text.lines().toMutableList(); lines.remove(line); return lines.joinToString("\n")
+    }
+
+    private val UNDECIDED = Regex("(még|azt|viszont) (még )?nem tudjuk|nem (tudunk )?dönt|ne dönts|dűlőre|nyitva hagy|visszatérünk rá|meglátjuk", RegexOption.IGNORE_CASE)
+
+    /** A leirat eldöntetlenséget kimondó mondatai a szövegkörnyezetükkel: (mondat, részlet). */
+    fun undecided(source: String): List<Pair<String, String>> {
+        val s = source.split(Regex("(?<=[.!?])\\s+")).filter { it.isNotBlank() }
+        return s.indices.filter { UNDECIDED.containsMatchIn(s[it]) }
+            .map { s[it] to s.subList(maxOf(0, it - 3), minOf(s.size, it + 2)).joinToString(" ") }
+    }
+
+    private val FILLER = setOf("legye", "melyi", "vegyü", "kell", "dönte", "milye", "hogya", "honna", "lesz", "egy", "még", "fog", "vagy", "mikor")
+
+    /** Hozzáadja a kérdést a nyitott kérdésekhez, ha a tárgya még nem szerepel ott. */
+    fun addQuestion(text: String, question: String): String {
+        val q = question.trim()
+        if (!q.endsWith('?') || '\n' in q || q.length !in 8..140) return text
+        val topic = stems(q) - FILLER
+        if (topic.isEmpty()) return text
+        val existing = section(text, "Nyitott kérdések").map { stems(it) }
+        if (existing.any { e -> topic.count { it in e } * 2 >= topic.size }) return text
+        val lines = text.lines().toMutableList()
+        val at = lines.indexOfFirst { HEADER.find(it)?.groupValues?.get(1)?.trim(' ', ':').equals("Nyitott kérdések", true) }
+        if (at >= 0) lines.add(at + 1, "* $q") else {
+            val next = lines.indexOfFirst { it.trimStart().startsWith("**Következő megbeszélés") }.let { if (it < 0) lines.size else it }
+            lines.addAll(next, listOf("**Nyitott kérdések:**", "* $q"))
+        }
+        return lines.joinToString("\n")
+    }
+
     fun tidy(text: String): String {
         val pre = mutableListOf<String>()
         val sections = mutableListOf<Section>()

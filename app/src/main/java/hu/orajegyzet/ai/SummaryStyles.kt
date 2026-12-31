@@ -55,13 +55,21 @@ A példa adatait ne használd fel.
 
     const val DEFAULT = """Készíts emlékeztetőt a megbeszélés leiratából, ezzel a szerkezettel:
 **Lényeg:** egy-két gördülékeny mondat: milyen témákról volt szó, és mi a legfontosabb eredmény.
-**Feladatok:** minden sor egy ember és a vállalása, határidővel, harmadik személyben („megírja”, „beszél”). Mindenki szerepeljen, aki vállalt valamit. Ha a felelős vagy a határidő közben megváltozott, csak a végleges szerepeljen.
+**Feladatok:** minden sor egy ember és a vállalása, határidővel, harmadik személyben („megírja”, „beszél”). Mindenki szerepeljen, aki vállalt valamit. Ha valaki átveszi más feladatát, csak az új felelős szerepeljen, a régi ne. Módosult határidőnél csak az új szerepeljen.
 **Döntések:** amiben megállapodtak, vagy ami megváltozott, az okával. A személyes feladatokat ide ne írd.
 **Kockázatok:** ami ezután gondot vagy késést okozhat. Ez még csak lehetőség: feltételesen írd („ha …, akkor …”, „… lehet”), az elhangzott szavakkal. A döntéseket itt ne ismételd meg.
-**Nyitott kérdések:** minden, amit nyitva hagytak vagy későbbre halasztottak. Magát az eldöntendő kérdést írd le, a tárgyát megnevezve („Legyen-e …?”, „Melyik …?”), ne azt, hogy megállapodtak-e.
+**Nyitott kérdések:** minden, amiről azt mondták, hogy még nem döntöttek, nem tudják, vagy később térnek vissza rá. Ez ide kerül, nem a kockázatokhoz. Magát az eldöntendő kérdést írd le, a tárgyát megnevezve („Legyen-e …?”, „Melyik …?”), ne azt, hogy megállapodtak-e.
 **Következő megbeszélés:** csak akkor, ha elhangzott az időpontja.
 $EXAMPLE
 Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Csak létező, hétköznapi magyar szavakat használj, lehetőleg a szövegben elhangzottakat. Rövid, egyszerű, természetes mondatokat írj, igével: „a festék késik”, ne „a festék késése okán”. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
+
+    fun ownerPrompt(source: String, task: String, a: String, b: String): String =
+        "Leirat:\n$source\n\nKérdés: a megbeszélés végén kinek a feladata ez: „$task”?\n1. $a\n2. $b\n3. mindkettőjüké\nCsak a számot írd le."
+
+    fun openQuestionPrompt(sentence: String, context: String): String =
+        "Részlet egy megbeszélésből: „$context”\n\nEbben a mondatban valami eldöntetlen maradt: „$sentence” Írd le egyetlen rövid " +
+            "kérdő mondatban, miről kell még dönteni. Nevezd meg a tárgyát, és csak a részletben elhangzott dolgokat használd " +
+            "(„Legyen-e …?”, „Vegyünk-e …?”, „Melyik …?”, „Ki …?”). Csak a kérdést írd le."
 
     fun rewritePrompt(line: String, bad: List<String>, source: String): String {
         // csak a sorhoz tartozó mondatok kellenek, különben a modell új tényeket venne át

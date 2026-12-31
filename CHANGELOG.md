@@ -1,5 +1,10 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.1 teszt (versionCode 30) – Ellenőrzött feladatok és nyitott kérdések
+
+- Ha ugyanaz a feladat két embernél szerepel, a Gemma külön kérdésre eldönti, kié végül (átadott munka).
+- A leiratban kimondottan nyitva hagyott dolgokból a Gemma egyenként kérdést ír, és a hiányzók bekerülnek a nyitott kérdések közé.
+
 ## 1.4.0 teszt (versionCode 29) – Átírás már felvétel közben
 
 - A Whisper beszédszünetnél vágott, legfeljebb 27 mp-es darabokban már felvétel közben dolgozik; leállítás után csak az utolsó darab és a hátralék marad. A szöveg, az elmaradás és a sebesség a kezdőlapon látszik.
