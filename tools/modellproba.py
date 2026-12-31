@@ -49,30 +49,40 @@ Van még valami? Nincs. Akkor a következő megbeszélés január 14-én, szerd�
  [r"február 16", r"Farkas Bence.*hiánypótlás.*január 8|Farkas Bence.*január 8", r"Szűcs Dóra.*(polc|bútor).*január 12|Szűcs Dóra.*január 12", r"850", r"Balogh Zoltán.*bank.*szerd|Balogh Zoltán.*szerd", r"Molnár Katalin.*(számítás|kimutatás)", r"40 ?(százalék|%)", r"Dóra.*plakát", r"Bence.*beosztás", r"Lengyel István.*(diák|szövetkezet)", r"(?s)Nyitott.*szállítás", r"(?s)Nyitott.*óvod", r"(?s)Kockázat.*(gyártó|torlód|polc)", r"(?s)Kockázat.*(szabadság|ember|beteg)", r"január 14", r"szombat"],
  [r"február 2[^0-9]", r"felvétel", r"István.*(polc|bútor)"])
 
-def split(text, n):
-    out, cur = [], ""
-    for s in re.split(r"(?<=[.!?])\s+", text):
-        if cur and len(cur) + len(s) > n: out.append(cur); cur = ""
-        cur += (" " if cur else "") + s
-    return out + [cur]
+T["JEG5"] = ("""Rendben, olvasom. Jó napot mindenkinek, kezdjük a heti megbeszélést. Jelen van Kelemen Judit, Barta László, Fekete Ádám és Vörös Eszter. Három témánk van: az új raktár, a céges autók és a tavaszi kiállítás. Kezdjük a raktárral! A költözést eredetileg február 9-ére terveztük, de a padló burkolása késik. Megállapodtunk, hogy február 23-án költözünk. Barta László megrendeli a teherautót január 20-áig. László közben jelezte, hogy a jövő héten szabadságon van, ezért ezt átveszi tőle Fekete Ádám, a határidő marad. Kelemen Judit január 15-ig elkészíti a leltárt. Attól tartunk, hogy a fűtés nem készül el időben, És akkor az érzékeny árut nem tudjuk átvinni. A második téma a céges autók. Két autónak márciusban lejár a műszaki vizsgája. Vörös Eszter február végéig időpontot foglal a szervizben. Felmerült, hogy vegyünk-e egy elektromos autót. Az ára 14 millió forint lenne. Erről ma nem döntöttünk, előbb megvárjuk a pályázat kiírását. A harmadik a tavaszi kiállítás. Úgy döntöttünk, hogy részt veszünk rajta, legfeljebb 600 ezer forintos kerettel. Barta László a szabadsága után január 18-áig leadja a jelentkezést. Kelemen Judit minden pénteken beszámol az előkészületekről. Azt még nem tudjuk, ki fog a standon dolgozni. A következő megbeszélés január 13-án, délután két órakor lesz. Köszönöm mindenkinek!""",
+ [r"február 23", r"Fekete Ádám.*teherautó.*január 20", r"Kelemen Judit.*leltár.*január 15", r"Vörös Eszter.*időpont", r"Barta László.*jelentkezés.*január 18", r"Kelemen Judit.*pénteken", r"600 ezer", r"(?s)Nyitott.*(vegy|vásár|venn|vesz).*autó|(?s)Nyitott.*autó.*(vegy|vásár|venn|vesz)".replace("|(?s)", "|"), r"(?s)Nyitott.*stand", r"(?s)Kockázat.*fűtés.*(késh|lehet|esetleg|ha |nem biztos|talán)", r"január 13"], [r"nem tudják átvinni\.?$(?<!ha)", r"Barta László.*teherautó"])
+import subprocess
+def nonwords(text):
+    names = set(re.findall(r"[^\W\d_]+", " ".join(t[0] for t in T.values())))
+    clean = re.sub(r"\d+[^\s,.;]*", " ", text)
+    r = subprocess.run(["hunspell", "-l", "-i", "utf-8", "-d", "app/src/main/assets/spell/hu_HU"], input=clean, capture_output=True, text=True)
+    return sorted({w for w in r.stdout.split() if w not in names and len(w) > 2})
+P3 = P2.replace("**Kockázatok:** ami ezután gondot vagy késést okozhat. A döntéseket itt ne ismételd meg.",
+  "**Kockázatok:** ami ezután gondot vagy késést okozhat. Ez még csak lehetőség: feltételesen írd („ha …, akkor …”, „… lehet”), az elhangzott szavakkal. A döntéseket itt ne ismételd meg.")
+P3 = P3.replace("Félek, hogy kevés lesz a szék.", "Félek, hogy a sátor nem érkezik meg időben, és akkor bent kell ülnünk.").replace("* Kevés lehet a szék.", "* Ha a sátor nem érkezik meg időben, bent kell ülni.")
+P3 = P3.replace("Rövid, egyszerű, természetes magyar mondatokat írj", "Csak létező, hétköznapi magyar szavakat használj, lehetőleg a szövegben elhangzottakat. Rövid, egyszerű, természetes mondatokat írj")
+assert P3.count("sátor nem érkezik meg") == 2 and "hétköznapi" in P3 and "csak lehetőség" in P3
 SC = litert_lm.SamplerConfig
-S03 = dict(top_k=40, top_p=0.95, temperature=0.3); GR = dict(top_k=1, top_p=1.0, temperature=1.0)
+SET = {"t03": (dict(top_k=40, top_p=0.95, temperature=0.3), 2), "t01": (dict(top_k=10, top_p=0.9, temperature=0.1), 2), "moho": (dict(top_k=1, top_p=1.0, temperature=1.0), 1)}
+which = sys.argv[3]
 with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=8192, enable_ynnpack=False) as e:
-    def ask(prompt, s, think=False, n=1500):
-        kw = {"thinking_config": litert_lm.ThinkingConfig(True, 1500)} if think else {}
-        with e.create_conversation(system_message=system, max_output_tokens=n + (1600 if think else 0), sampler_config=SC(seed=3, **s), **kw) as c:
-            r = c.send_message(prompt); tok = getattr(c, "token_count", "?")
-        return "".join(p.get("text", "") for p in r["content"]).strip(), tok
-    LINES = [("* A fűtés késélyezése miatt az érzékeny árut nem tudják átvinni.", "késélyezése", "Attól tartunk, hogy a fűtés nem készül el időben, és akkor az érzékeny árut nem tudjuk átvinni."),
-      ("**Lényeg:** A raktári program indulásának késleltése, a felhasználói útmutató elkészítése és az árajánlatok kérése volt a téma.", "késleltése", "A raktári program indulása január 22-ére csúszik, mert a győri hálózat még nem készült el. Kovács Anna január 19-ig megírja a felhasználói útmutatót."),
-      ("* Melyik helyszínen legyen a kerékpártároló (udvar vagy pincé)?", "pincé", "Többen szeretnék az udvarra, mások a pincébe."),
-      ("* Megállapodottuk, hogy a hirdetésre legfeljebb 150 ezer forintot költünk.", "Megállapodottuk", "Megállapodtunk, hogy a hirdetésre legfeljebb 150 ezer forintot költünk."),
-      ("* Kovács Anna: megírja a felhasználói útutatót – január 19-ig", "útutatót", "Kovács Anna január 19-ig megírja a felhasználói útutatót.")]
-    for line, w, src in LINES:
-        t = time.time()
-        out, tok = ask(f"""Ebben a sorban hibás szó van: „{w}”. Írd le újra a sort helyes, egyszerű magyarsággal. A jelentés, a nevek, a számok, a dátumok és a sor eleji jelölés maradjon. Csak az új sort írd le.
-
-Eredeti szöveg: {src}
-
-Javítandó sor: {line}""", GR, False, 150)
-        print(f"### {name} UJRAIRAS {w} {time.time()-t:.0f} mp\n{line}\n=> {out}\n", flush=True)
+    def ask(prompt, s, seed=3, n=1500):
+        with e.create_conversation(system_message=system, max_output_tokens=n, sampler_config=SC(seed=seed, **s)) as c:
+            r = c.send_message(prompt)
+        return "".join(p.get("text", "") for p in r["content"]).strip()
+    if which == "szavak":
+        for w, sent in [("Vöröseszter", "Vöröseszter február végéig időpontot foglal a szervizben."), ("lejára", "Két autónak márciusban lejára a műszaki vizsgája."), ("útutatót", "Kovács Anna január 19-ig megírja a felhasználói útutatót."),
+            ("raktárgyányzása", "Az első téma a raktárgyányzása, ezt a programot januárban indítjuk."), ("húszadikáig", "Bence minden hónap húszadikáig elküldi a beosztást."), ("Zömbik", "Zömbik Tamás holnap felhívja a festőt."), ("Kovácsanna", "Kovácsanna elkészíti a leltárt."), ("döntötünk", "Erről ma nem döntötünk.")]:
+            print(f"### szavak {w} => " + ask(f"""Gépi leirat egyik mondata: „{sent}”
+Ebben a(z) „{w}” szó hibás: félrehallás vagy elírás, esetleg két egybeírt szó. Mi a helyes alakja ebben a mondatban? Csak a helyes szót vagy szavakat írd le, semmi mást. Ha a szó valószínűleg helyes név, írd le változatlanul.""", SET["moho"][0], n=30), flush=True)
+        sys.exit()
+    s, seeds = SET[which]; tot = {}
+    for v, ins in (("P2", P2), ("P3", P3)):
+        for title, (txt, good, bad) in T.items():
+            for seed in range(seeds):
+                out = ask(ins + "\n\nSzöveg:\n" + txt, s, seed)
+                miss = [g for g in good if not re.search(g, out, re.I)]; nw = nonwords(out)
+                a = tot.setdefault(v, [0, 0, 0]); a[0] += len(good) - len(miss); a[1] += len(good); a[2] += len(nw)
+                risk = re.search(r"(?s)Kockázatok:\*\*(.*?)(\n\*\*|$)", out)
+                print(f"### {which} {v} {title} #{seed}: {len(good)-len(miss)}/{len(good)}, nem szó: {nw}, hiányzik: {miss}\nKOCK: {risk.group(1).strip() if risk else '-'}\n", flush=True)
+    print(f"### ÖSSZ {which} {tot}", flush=True)

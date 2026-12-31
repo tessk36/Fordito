@@ -71,6 +71,13 @@ object GemmaModel {
         return File(ctx.cacheDir, name).apply { mkdirs() }
     }
 
+    /**
+     * Keret (bemenet + válasz). A 2026. decemberi fájlok hosszú szövegnél is pontosan számolnak a GPU-n, a májusiak
+     * kb. 2000 token fölött elrontják a számokat (LiteRT-LM #4001), ezért azoknál marad a rövidebb keret és a darabolás.
+     */
+    fun contextTokens(sizeBytes: Long): Int =
+        if (sizeBytes == 3_486_040_064L || sizeBytes == 2_481_831_936L) 8000 else GemmaSession.MAX_TOKENS
+
     fun modelsDir(ctx: Context): File = File(ctx.filesDir, "models").apply { mkdirs() }
 
     /** A telepített, LiteRT-LM által futtatható Gemma-modell, vagy null. */
@@ -168,7 +175,8 @@ class GemmaSession private constructor(
     val backendName: String,
     /** Ha a GPU nem indult el, és a processzor ugrott be: a GPU hibája (1.2.2). */
     val gpuError: String? = null,
-    val mode: GemmaMode = GemmaMode.FAST
+    val mode: GemmaMode = GemmaMode.FAST,
+    val contextTokens: Int = MAX_TOKENS
 ) : Closeable {
 
     /** Kiírható gyorsító-állapot, hogy a processzorra váltás ne maradjon rejtve. */
@@ -268,7 +276,7 @@ class GemmaSession private constructor(
                         EngineConfig(
                             modelPath = file.absolutePath,
                             backend = backend,
-                            maxNumTokens = MAX_TOKENS,
+                            maxNumTokens = GemmaModel.contextTokens(file.length()),
                             cacheDir = cacheDir.absolutePath,
                             activationDataType = if (mode == GemmaMode.PRECISE && backendName == "GPU") ActivationDataType.FLOAT32 else null
                         )
@@ -285,7 +293,7 @@ class GemmaSession private constructor(
                     val engine = future.get(timeoutMs, TimeUnit.MILLISECONDS)
                     Log.i("FuleloAI", "Gemma betöltve: backend=$backendName, ${System.currentTimeMillis() - started} ms")
                     return GemmaSession(engine, executor, System.currentTimeMillis() - started, backendName,
-                        reasons.firstOrNull()?.removePrefix("GPU: "), mode)
+                        reasons.firstOrNull()?.removePrefix("GPU: "), mode, GemmaModel.contextTokens(file.length()))
                 } catch (e: TimeoutException) {
                     executor.shutdown()
                     throw GemmaTimeoutException("A Gemma-modell betöltése ${timeoutMs / 1000} mp alatt nem fejeződött be.")

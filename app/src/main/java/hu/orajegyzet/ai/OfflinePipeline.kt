@@ -144,7 +144,7 @@ class OfflinePipeline(
         try {
             val single = finalPrompt(instruction, clean, styled)
             var text: String? = null
-            if (fitsInOneCall(single, styled)) {
+            if (fitsInOneCall(single, styled, session.contextTokens)) {
                 onProgress?.invoke("Összefoglaló: Gemma")
                 text = session.generate(single, BLOCK_TIMEOUT_MS)
             } else {
@@ -165,7 +165,7 @@ class OfflinePipeline(
                     if (partials.isEmpty()) throw IllegalStateException("a Gemma üres választ adott")
                     val joined = partials.joinToString("\n")
                     val prompt = finalPrompt(instruction, joined, styled)
-                    if (fitsInOneCall(prompt, styled) || round >= 3) {
+                    if (fitsInOneCall(prompt, styled, session.contextTokens) || round >= 3) {
                         onProgress?.invoke("Összefoglaló: Gemma (végső összegzés)")
                         text = session.generate(prompt, BLOCK_TIMEOUT_MS)
                     } else {
@@ -175,7 +175,7 @@ class OfflinePipeline(
                 }
             }
             val finalText = text ?: ""
-            val processed = cleanLoops(finalText)
+            val processed = fixUnknownWords(session, cleanLoops(finalText), clean, deadline)
             if (finalText.isNotBlank() && GemmaCheck.looksGibberish(finalText))
                 return fallback("A Gemma értelmetlen szöveget írt, ezért elvetettem. Futtasd a Gemma modell tesztet " +
                     "(Beállítások → Modellek). Kivonat látható.")
@@ -198,10 +198,32 @@ class OfflinePipeline(
         }
     }
 
+    /**
+     * A nem létező szavakat tartalmazó sorokat a Gemma egyszer újraírja (1.3.5). Az új sor csak akkor marad, ha
+     * a nevek és a számok nem változtak, és nincs benne ismeretlen szó; különben az eredeti marad, és a képernyőn kiemelve látszik.
+     */
+    private suspend fun fixUnknownWords(session: GemmaSession, text: String, source: String, deadline: Long): String {
+        val glossary = hu.orajegyzet.data.Settings.get(ctx).whisperGlossary
+        var left = 5
+        return text.lines().map { full ->
+            val (prefix, line) = SpellWords.splitPrefix(full)
+            // a nagybetűs ismeretlen szó többnyire név: azt a Gemma ne írja át
+            val bad = SpellChecker.unknownWords(ctx, line, glossary).filter { it[0].isLowerCase() }
+            if (bad.isEmpty() || left <= 0 || System.currentTimeMillis() > deadline) return@map full
+            left--
+            onProgress?.invoke("Összefoglaló: nyelvi javítás")
+            val fixed = runCatching {
+                session.generate(SummaryStyles.rewritePrompt(line, bad, source), 60_000L, maxOutputTokens = 200).trim()
+                    .let { SpellWords.splitPrefix(it).second.trim() }
+            }.getOrNull() ?: return@map full
+            if (SpellWords.sameFacts(line, fixed) && SpellChecker.unknownWords(ctx, fixed, glossary).isEmpty()) prefix + fixed else full
+        }.joinToString("\n")
+    }
+
     /** A stílusos (jegyzőkönyv, részletes) válasz hosszabb, ezért ott nagyobb helyet hagyunk a kimenetnek. */
-    private fun fitsInOneCall(prompt: String, styled: Boolean = false): Boolean =
+    private fun fitsInOneCall(prompt: String, styled: Boolean, contextTokens: Int): Boolean =
         GemmaSession.estimateTokens(prompt) + (if (styled) STYLED_RESPONSE_TOKENS else RESPONSE_TOKENS) <=
-            GemmaSession.MAX_TOKENS
+            contextTokens
 
     private fun finalPrompt(instruction: String, text: String, styled: Boolean = false): String {
         // Stílusos kérésnél a stílus saját szerkezete és szabályai érvényesek (SummaryStyles).
