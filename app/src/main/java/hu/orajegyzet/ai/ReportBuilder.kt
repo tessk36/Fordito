@@ -352,7 +352,7 @@ object ReportBuilder {
                 warning = "A Gemini nem volt elérhető (${e.message}), offline készült."
             }
         } else if (forceGemini) {
-            warning = "Most nem érhető el a Gemini (hálózat, kulcs vagy adatvédelmi zár), offline készült."
+            warning = "Most nem érhető el a Gemini (hálózat, kulcs vagy Offline mód), offline készült."
         }
 
         // Gemma

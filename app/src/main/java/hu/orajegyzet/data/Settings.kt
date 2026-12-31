@@ -68,9 +68,23 @@ object SecretCipher {
 
 enum class Mode { OFFLINE, ONLINE, AUTO }
 
+/** 1.3: az egyetlen döntés arról, mi hagyhatja el a telefont a feldolgozás során. */
+enum class ProcessingMode(val label: String, val description: String) {
+    OFFLINE("Offline", "Leirat: Whisper · Összefoglaló: Gemma. A feldolgozáshoz semmi nem hagyja el a telefont."),
+    HYBRID("Vegyes", "Leirat: Whisper · Összefoglaló: Gemini. Csak a leirat szövege megy fel, a hang nem."),
+    ONLINE("Online", "Leirat és összefoglaló: Gemini. A hangfelvétel is felkerül a Google szerverére.");
+
+    companion object {
+        /** Átállás a korábbi „Alap elemző” + „Adatvédelmi zár” beállításokról. */
+        fun fromLegacy(privacyLock: Boolean, preferGemini: Boolean): ProcessingMode =
+            if (preferGemini && !privacyLock) ONLINE else OFFLINE
+    }
+}
+
 data class AppSettings(
     val mode: Mode = Mode.AUTO,
-    val privacyLock: Boolean = false,      // ha igaz: a hang SOHA nem hagyja el a készüléket
+    val procMode: ProcessingMode = ProcessingMode.OFFLINE,
+    val summaryEnabled: Boolean = true,     // 1.3: kikapcsolva csak leirat készül
     val wifiOnly: Boolean = true,
     val useGemma: Boolean = true,           // offline összefoglaló a Gemmával (kikapcsolható)
     // --- Teljesítmény / haladó ---
@@ -93,12 +107,14 @@ data class AppSettings(
     val secretsLost: Boolean = false,
     val gemmaModelName: String = "",
     val schoolMode: Boolean = false,        // iskolai mód: órarend, csengetés, widget (1.0.4)
-    val preferGemini: Boolean = false,      // alap elemző: false = Gemma 4 helyben, true = Gemini (1.1)
     val whisperGlossary: String = "",       // szótár: nevek, szakszavak a Whispernek (1.1.4)
     val whisperAccurate: Boolean = false,   // pontosabb átírás: beam search (1.1.4)
     val whisperModelName: String = "",      // az importált Whisper-fájl eredeti neve (1.1.4)
     val geminiModelsCache: String = ""      // a kulccsal lekért Gemini-modellek, vesszővel (1.1.6)
-)
+) {
+    /** Offline módban a feldolgozás soha nem használ hálózatot. */
+    val privacyLock: Boolean get() = procMode == ProcessingMode.OFFLINE
+}
 
 private val Context.ds by preferencesDataStore("settings")
 
@@ -126,6 +142,8 @@ object Settings {
     private val GEMMA_MODEL_NAME = stringPreferencesKey("gemma_model_name")
     private val SCHOOL_MODE = booleanPreferencesKey("school_mode")
     private val PREFER_GEMINI = booleanPreferencesKey("prefer_gemini")
+    private val PROC_MODE = stringPreferencesKey("processing_mode")
+    private val SUMMARY_ON = booleanPreferencesKey("summary_enabled")
     private val PROC_V113 = booleanPreferencesKey("processing_settings_v113")
     private val WHISPER_GLOSSARY = stringPreferencesKey("whisper_glossary")
     private val WHISPER_ACCURATE = booleanPreferencesKey("whisper_accurate")
@@ -160,7 +178,9 @@ object Settings {
 
         AppSettings(
             mode = p[MODE]?.let { Mode.valueOf(it) } ?: Mode.AUTO,
-            privacyLock = p[PRIVACY] ?: false,
+            procMode = p[PROC_MODE]?.let { v -> ProcessingMode.entries.firstOrNull { it.name == v } }
+                ?: ProcessingMode.fromLegacy(p[PRIVACY] ?: false, p[PREFER_GEMINI] ?: false),
+            summaryEnabled = p[SUMMARY_ON] ?: true,
             wifiOnly = p[WIFI] ?: true,
             useGemma = p[USE_GEMMA] ?: true,
             whisperThreads = p[THREADS] ?: 6,
@@ -182,7 +202,6 @@ object Settings {
             secretsLost = SecretCipher.secretsLost,
             gemmaModelName = p[GEMMA_MODEL_NAME] ?: "",
             schoolMode = p[SCHOOL_MODE] ?: false,
-            preferGemini = p[PREFER_GEMINI] ?: false,
             whisperGlossary = p[WHISPER_GLOSSARY] ?: "",
             whisperAccurate = p[WHISPER_ACCURATE] ?: false,
             whisperModelName = p[WHISPER_MODEL_NAME] ?: "",
@@ -245,7 +264,8 @@ object Settings {
         val encSpass = try { SecretCipher.encrypt(s.smtpPass) } catch (e: SecretStorageException) { secretError = e; null }
 
         ctx.ds.edit { p ->
-            p[MODE] = s.mode.name; p[PRIVACY] = s.privacyLock; p[WIFI] = s.wifiOnly
+            p[MODE] = s.mode.name; p[WIFI] = s.wifiOnly
+            p[PROC_MODE] = s.procMode.name; p[SUMMARY_ON] = s.summaryEnabled
             p[USE_GEMMA] = s.useGemma
             p[THREADS] = s.whisperThreads; p[WARM] = s.keepModelWarm; p[WARM_MIN] = s.warmMinutes
             p[STAGED] = s.stagedDisplay; p[CHUNK] = s.whisperChunkSec; p[OVERLAP] = s.whisperOverlapSec
@@ -258,7 +278,6 @@ object Settings {
             p[DHOUR] = s.digestHour
             p[GEMMA_MODEL_NAME] = s.gemmaModelName
             p[SCHOOL_MODE] = s.schoolMode
-            p[PREFER_GEMINI] = s.preferGemini
             p[WHISPER_GLOSSARY] = s.whisperGlossary
             p[WHISPER_ACCURATE] = s.whisperAccurate
         }

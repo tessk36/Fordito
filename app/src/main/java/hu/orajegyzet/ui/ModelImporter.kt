@@ -63,17 +63,55 @@ object ModelImporter {
         return deleted
     }
 
-    /** Modell teszt: betöltés + egy rövid magyar kérdés, időmérással. Hibánál érthető kivételt dob. */
+    /** Egy sikeres próba eredménye. */
+    private data class Probe(
+        val answer: String, val loadSeconds: Double, val answerSeconds: Double, val backend: String, val precise: Boolean
+    )
+
+    /**
+     * Próbakérdés (1.3): csak értelmes magyar válasz számít sikernek. Ha a gyors GPU-számolás halandzsát ad,
+     * a pontosabb (32 bites) számolással is megpróbálja.
+     */
+    private fun probe(ctx: Context, f: File, preciseFirst: Boolean): Probe {
+        val reasons = mutableListOf<String>()
+        for (precise in listOf(preciseFirst, !preciseFirst)) {
+            val name = if (precise) "pontosabb számolás" else "gyors számolás"
+            val session = try {
+                GemmaSession.open(ctx, f, precise = precise)
+            } catch (t: hu.orajegyzet.ai.GemmaTimeoutException) {
+                throw t
+            } catch (t: Throwable) {
+                reasons += "$name: ${t.message ?: t.javaClass.simpleName}"
+                continue
+            }
+            try {
+                val t0 = System.currentTimeMillis()
+                val answer = session.generate(hu.orajegyzet.ai.GemmaCheck.PROMPT, 240_000L, maxOutputTokens = 80)
+                if (hu.orajegyzet.ai.GemmaCheck.answerOk(answer)) {
+                    return Probe(answer, session.loadMillis / 1000.0, (System.currentTimeMillis() - t0) / 1000.0,
+                        session.backendLabel, precise)
+                }
+                reasons += "$name (${session.backendLabel}): értelmetlen válasz („${answer.take(40)}…”)"
+            } catch (t: hu.orajegyzet.ai.GemmaTimeoutException) {
+                throw t
+            } catch (t: Throwable) {
+                reasons += "$name: ${t.message ?: t.javaClass.simpleName}"
+            } finally {
+                session.closeAndWait()
+            }
+        }
+        throw IllegalStateException(reasons.joinToString(" | "))
+    }
+
+    /** Modell teszt: betöltés + egy rövid magyar kérdés, időméréssel. Hibánál érthető kivételt dob. */
     fun testGemma(ctx: Context): GemmaTestResult {
         val f = GemmaModel.file(ctx) ?: error("Nincs futtatható Gemma-modell telepítve.")
         try {
-            return GemmaSession.open(ctx, f).use { s ->
-                val t0 = System.currentTimeMillis()
-                val a = s.generate("Foglald össze egy mondatban: A projekt határideje péntek, a felelős Kovács Anna.", 120_000L)
-                GemmaTestResult(a, s.loadMillis / 1000.0, (System.currentTimeMillis() - t0) / 1000.0, s.backendLabel)
-            }
+            val p = probe(ctx, f, preciseFirst = GemmaModel.isPrecise(ctx))
+            GemmaModel.setPrecise(ctx, p.precise)
+            return GemmaTestResult(p.answer, p.loadSeconds, p.answerSeconds, p.backend)
         } catch (t: Throwable) {
-            throw IllegalStateException("A Gemma nem futott: ${t.message ?: t.javaClass.simpleName}", t)
+            throw IllegalStateException("Ez a Gemma nem használható ezen a telefonon. ${t.message ?: t.javaClass.simpleName}", t)
         }
     }
 
@@ -163,8 +201,8 @@ object ModelImporter {
         }
 
         // 1.2.2: a próba a régi modell mellett fut; a régi csak sikeres próba után törlődik.
-        val candidate = File(modelsDir(ctx), "gemma-uj.litertlm")
-        candidate.delete()
+        modelsDir(ctx).listFiles()?.filter { it.name.startsWith("gemma-uj") }?.forEach { it.delete() }
+        val candidate = File(modelsDir(ctx), "gemma-uj-${System.currentTimeMillis()}.litertlm")
         check(tmp.renameTo(candidate)) { tmp.delete(); "Nem sikerült véglegesíteni a modellfájlt." }
         val hadModel = GemmaModel.file(ctx) != null
 
@@ -177,10 +215,7 @@ object ModelImporter {
         }
 
         val probe = try {
-            GemmaSession.open(ctx, candidate).use { s ->
-                s.generate("Válaszolj egy szóval: OK", timeoutMs = 240_000L)
-                Pair(s.loadMillis / 1000.0, s.backendLabel)
-            }
+            probe(ctx, candidate, preciseFirst = false)
         } catch (t: Throwable) {
             val reason = "Ok: ${t.message ?: t.javaClass.simpleName}"
             if (hadModel) {
@@ -194,11 +229,12 @@ object ModelImporter {
                     "$reason Zárd be teljesen az appot, majd nyomd meg a „Gemma modell teszt” gombot.", t)
             }
             candidate.delete()
-            throw IllegalStateException("A LiteRT-LM motor nem tudja betölteni ezt a modellt, ezért nem telepítettem. $reason", t)
+            throw IllegalStateException("Ez a Gemma nem használható ezen a telefonon, ezért nem telepítettem. $reason", t)
         }
         activate()
+        GemmaModel.setPrecise(ctx, probe.precise)
 
-        return GemmaImportResult(originalName, target.length(), probe.first, probe.second)
+        return GemmaImportResult(originalName, target.length(), probe.loadSeconds, probe.backend)
     }
 
     /** Régi (1.0.3 előtti) Vosk-modell törlése: a Vosk 1.0.4-től nincs az appban. */

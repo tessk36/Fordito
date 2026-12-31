@@ -1,5 +1,15 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.0 teszt (versionCode 19) – Három mód, tiszta leirat, kötött összefoglaló
+
+- **Három mód** az „Alap elemző” és az „Adatvédelmi zár” helyett: Offline, Vegyes (csak a szöveg megy a Gemininek), Online. Csendes átváltás nincs: hálózat nélkül a felvétel vagy az összefoglaló vár, és kérésre helyben készül el.
+- Egyszerűbb beállítások: állapotsor a hiányzó modellekkel/kulccsal, „Összefoglaló is készüljön” kapcsoló, a ritkán kellő részek a Haladó alatt.
+- **Leirat:** a darabhatár beszédszünetbe kerül; ha nincs szünet, az illesztés a félbevágott és félrehallott szavakat is elhagyja. A búcsúmondat miatt többé nem vész el egész darab.
+- **Összefoglaló:** alapból kötött szerkezet (lényeg, döntések, feladatok, kockázatok, nyitott kérdések).
+- **Háttérben is elkészül** a Jegyzőkönyv, Teendők stb., ha közben elhagyod a képernyőt.
+- **Gemma-próba:** csak értelmes magyar válasz számít sikernek; ha a gyors GPU-számolás halandzsát ad, pontosabb (32 bites) számolással is megpróbálja. Modellenként külön gyorsítótár.
+- Jól látszik, ha az összefoglaló nem AI-val készült.
+
 ## 1.2.2 teszt (versionCode 18) – Biztonságosabb Gemma-csere
 
 - Ha a GPU nem indul el, az app kiírja az okát (importnál, tesztnél és időtúllépésnél is).

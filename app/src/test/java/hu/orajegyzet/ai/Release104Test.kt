@@ -1,5 +1,6 @@
 package hu.orajegyzet.ai
 
+import hu.orajegyzet.data.ProcessingMode
 import hu.orajegyzet.data.GanttTaskEntity
 import hu.orajegyzet.data.ProjectEntity
 import hu.orajegyzet.data.ProjectEventEntity
@@ -239,35 +240,41 @@ class SummaryStylesTest {
     }
 }
 
-/** 1.1.3: a „Mód” megszűnt – a motort az alap elemző, a zár és a hálózat dönti el. */
+/** 1.3: három mód, csendes átváltás nélkül. */
 class EngineRoutingTest {
-    private fun d(preferGemini: Boolean, lock: Boolean = false, key: Boolean = true, gemma: Boolean = true, net: Boolean = true) =
-        EngineRouting.decide(preferGemini, lock, key, gemma, net)
+    private val step = EngineRouting.Step.entries.associateBy { it.name }
+    private fun check(mode: ProcessingMode, key: Boolean, net: Boolean, transcript: String, summary: String) =
+        assertEquals(EngineRouting.Plan(step.getValue(transcript), step.getValue(summary)), EngineRouting.plan(mode, key, net))
 
-    @Test fun gemmaDefaultStaysLocalEvenWithNetwork() =
-        assertEquals(EngineRouting.Route.GEMMA, d(preferGemini = false))
-
-    @Test fun geminiDefaultUsesCloudWithNetwork() =
-        assertEquals(EngineRouting.Route.GEMINI, d(preferGemini = true))
-
-    @Test fun geminiDefaultFallsBackToGemmaOffline() =
-        assertEquals(EngineRouting.Route.GEMMA, d(preferGemini = true, net = false))
-
-    @Test fun privacyLockNeverUsesGemini() {
-        assertEquals(EngineRouting.Route.GEMMA, d(preferGemini = true, lock = true))
-        assertEquals(EngineRouting.Route.EXTRACTIVE, d(preferGemini = false, lock = true, gemma = false))
+    @Test fun offlineNeverUsesNetwork() {
+        for (key in listOf(true, false)) for (net in listOf(true, false))
+            check(ProcessingMode.OFFLINE, key, net, "LOCAL", "LOCAL")
     }
 
-    @Test fun missingGemmaFallsBackToGeminiThenExtract() {
-        assertEquals(EngineRouting.Route.GEMINI, d(preferGemini = false, gemma = false))
-        assertEquals(EngineRouting.Route.EXTRACTIVE, d(preferGemini = false, gemma = false, net = false))
+    @Test fun hybridKeepsAudioLocal() {
+        check(ProcessingMode.HYBRID, true, true, "LOCAL", "GEMINI")
+        check(ProcessingMode.HYBRID, true, false, "LOCAL", "WAIT_NETWORK")
+        check(ProcessingMode.HYBRID, false, true, "LOCAL", "NEED_KEY")
     }
 
-    @Test fun noApiKeyMeansLocal() =
-        assertEquals(EngineRouting.Route.GEMMA, d(preferGemini = true, key = false))
+    @Test fun onlineWaitsInsteadOfSwitching() {
+        check(ProcessingMode.ONLINE, true, true, "GEMINI", "GEMINI")
+        check(ProcessingMode.ONLINE, true, false, "WAIT_NETWORK", "WAIT_NETWORK")
+        check(ProcessingMode.ONLINE, false, true, "NEED_KEY", "NEED_KEY")
+    }
 
-    @Test fun describeMentionsLock() =
-        assertTrue(EngineRouting.describe(true, true, true, true).contains("adatvédelmi zár"))
+    @Test fun legacySettingsNeverBecomeMorePermissive() {
+        assertEquals(ProcessingMode.OFFLINE, ProcessingMode.fromLegacy(privacyLock = true, preferGemini = true))
+        assertEquals(ProcessingMode.OFFLINE, ProcessingMode.fromLegacy(privacyLock = false, preferGemini = false))
+        assertEquals(ProcessingMode.ONLINE, ProcessingMode.fromLegacy(privacyLock = false, preferGemini = true))
+    }
+
+    @Test fun missingListsOnlyWhatTheModeNeeds() {
+        assertEquals(listOf("Gemma-modell"), EngineRouting.missing(ProcessingMode.OFFLINE, false, true, false, true))
+        assertEquals(emptyList<String>(), EngineRouting.missing(ProcessingMode.OFFLINE, false, true, false, false))
+        assertEquals(listOf("Gemini API-kulcs"), EngineRouting.missing(ProcessingMode.HYBRID, false, true, false, true))
+        assertEquals(emptyList<String>(), EngineRouting.missing(ProcessingMode.ONLINE, true, false, false, true))
+    }
 }
 
 /** 1.1.4: modellazonosítás, letöltési linkek, Whisper-szótár. */

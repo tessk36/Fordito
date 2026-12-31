@@ -92,11 +92,8 @@ class OfflinePipeline(
                 engine = SummaryEngine.EXTRACTIVE, warning = skipReason)
         }
 
-        val style = gemmaSummarize(
-            instruction = "Foglald össze a megbeszélés lényegét: témák, döntések, felelősök, határidők.",
-            clean = clean,
-            gemmaFile = gemmaFile
-        )
+        // 1.3: kötött szerkezet (döntések, feladatok, kockázatok…), mert ebben megmaradnak a nevek és a dátumok
+        val style = gemmaStyle(SummaryStyles.DEFAULT, clean)
         return NoteResult(transcript, style.text, notes, keywords, engine = style.engine, warning = style.warning)
     }
 
@@ -113,7 +110,7 @@ class OfflinePipeline(
         val gemmaFile = GemmaModel.file(ctx)
             ?: return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "Nincs telepítve Gemma-modell (Beállítások → Modellek), kivonat készült.")
-        val result = gemmaSummarize(instruction, clean, gemmaFile, styled = true)
+        val result = gemmaMutex.withLock { gemmaSummarize(instruction, clean, gemmaFile, styled = true) }
         if (result.engine == SummaryEngine.GEMMA && echoesPrompt(result.text, instruction)) {
             return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "A Gemma a kérést ismételte vissza, kivonat készült. Próbáld újra.")
@@ -178,6 +175,9 @@ class OfflinePipeline(
             }
             val finalText = text ?: ""
             val processed = cleanLoops(finalText)
+            if (finalText.isNotBlank() && GemmaCheck.looksGibberish(finalText))
+                return fallback("A Gemma értelmetlen szöveget írt, ezért elvetettem. Futtasd a Gemma modell tesztet " +
+                    "(Beállítások → Modellek). Kivonat látható.")
             if (processed.length < 20)
                 return fallback("A Gemma válasza üres vagy túl rövid volt. Kivonat látható.")
             // 1.1.2: a kért szerkezet szavai (pl. „Határozatok", „Felelős") nem számítanak kitaláltnak;
@@ -249,55 +249,73 @@ class OfflinePipeline(
         }
     }
 
-    /** A nagy WAV-ot darabokban írja át csendvágással és átfedés-szűréssel. */
+    /**
+     * A nagy WAV-ot darabokban írja át. 1.3: a darabhatár lehetőleg egy beszédszünetbe esik, így nincs
+     * félbevágott szó és nem kell átfedés. Ha nincs szünet, marad az átfedés és a szövegillesztés.
+     */
     private suspend fun transcribeChunked(bigWav: File, modelPath: String, onPartial: (suspend (String) -> Unit)?): String {
         val sr = 16_000
         val actualChunkSec = chunkSec.coerceIn(10, 28)
-        val actualOverlapSec = overlapSec.coerceIn(0, 5).coerceAtMost(30 - actualChunkSec)
-        val totalLenSec = bigWav.length() / (sr * 2)
+        val actualOverlapSec = overlapSec.coerceIn(1, 5)
+        val totalBytes = (bigWav.length() - 44L).coerceAtLeast(1L)
 
         // 25 másodperc alatti felvételnél egyetlen hívással írjuk át (nincs darabolás)
-        if (totalLenSec < 25L) {
-            onProgress?.invoke("Leirat: 1/1 darab (Whisper)")
+        if (totalBytes / (sr * 2) < 25L) {
+            onProgress?.invoke("Leirat készül (Whisper)")
             val text = transcribeWhisper(bigWav, modelPath)
             if (isWhisperHallucination(text)) return ""
             onPartial?.invoke(text)
             return text
         }
 
-        val chunkBytes = actualChunkSec * sr * 2
+        val maxBytes = actualChunkSec * sr * 2
         val overlapBytes = actualOverlapSec * sr * 2
         var currentText = ""
-        val totalChunks = ((totalLenSec + actualChunkSec - 1) / actualChunkSec).coerceAtLeast(1)
-        var chunkNo = 0
+        var consumed = 0L
 
         FileInputStream(bigWav).use { fis ->
             var skipped = 0L
             while (skipped < 44L) { val s = fis.skip(44L - skipped); if (s <= 0) break; skipped += s }
-            var tail = ByteArray(0)
-            val buf = ByteArray(chunkBytes)
+            var carry = ByteArray(0)
+            var carryIsOverlap = false
             while (true) {
+                val buf = ByteArray(maxBytes - carry.size)
                 val read = readFully(fis, buf)
-                if (read <= 0) break
-                val pcm = if (tail.isEmpty()) buf.copyOf(read) else tail + buf.copyOf(read)
-
-                val chunkWav = File(ctx.cacheDir, "chunk_${System.nanoTime()}.wav")
-                chunkNo++
-                onProgress?.invoke("Leirat: ${chunkNo.coerceAtMost(totalChunks.toInt())}/$totalChunks darab (Whisper)")
-                try {
-                    writeWav(chunkWav, pcm, sampleRate = sr, channels = 1, bitsPerSample = 16)
-                    val text = try { transcribeWhisper(chunkWav, modelPath) }
-                        catch (e: Exception) { throw RuntimeException("[Whisper] ${e.message}", e) }
-
-                    if (text.isNotBlank() && !isWhisperHallucination(text)) {
-                        currentText = if (currentText.isEmpty()) text else mergeOverlap(currentText, text)
-                        onPartial?.invoke(currentText)
-                    }
-                } finally {
-                    chunkWav.delete()
+                if (read == 0 && (carry.isEmpty() || carryIsOverlap)) break
+                val pcm = carry + buf.copyOf(read)
+                val overlapped = carryIsOverlap
+                val last = read < buf.size
+                val cut = if (last) null else findQuietCut(pcm, sr, actualChunkSec * 0.55)
+                val piece = if (cut != null) pcm.copyOf(cut) else pcm
+                carry = when {
+                    last -> ByteArray(0)
+                    cut != null -> pcm.copyOfRange(cut, pcm.size)
+                    else -> pcm.copyOfRange(pcm.size - overlapBytes, pcm.size)
                 }
-                tail = if (overlapBytes in 1 until read) buf.copyOfRange(read - overlapBytes, read) else ByteArray(0)
-                if (read < buf.size) break
+                carryIsOverlap = !last && cut == null
+
+                onProgress?.invoke("Leirat: ${(consumed * 100 / totalBytes).coerceIn(0, 99)}% (Whisper)")
+                // fél másodpercnél rövidebb maradékból a Whisper csak kitalálna valamit
+                if (piece.size >= sr) {
+                    val chunkWav = File(ctx.cacheDir, "chunk_${System.nanoTime()}.wav")
+                    try {
+                        writeWav(chunkWav, piece, sampleRate = sr, channels = 1, bitsPerSample = 16)
+                        val text = try { transcribeWhisper(chunkWav, modelPath) }
+                            catch (e: Exception) { throw RuntimeException("[Whisper] ${e.message}", e) }
+                        if (text.isNotBlank() && !isWhisperHallucination(text)) {
+                            currentText = when {
+                                currentText.isEmpty() -> text
+                                overlapped -> mergeOverlap(currentText, text)
+                                else -> "$currentText $text"
+                            }
+                            onPartial?.invoke(currentText)
+                        }
+                    } finally {
+                        chunkWav.delete()
+                    }
+                }
+                consumed += read
+                if (last) break
             }
         }
         return currentText.trim()
@@ -486,7 +504,7 @@ class OfflinePipeline(
         fun tooShortMessage(clean: String): String =
             "A leirat túl rövid az AI-összefoglalóhoz (${clean.length} karakter, legalább $MIN_GEMMA_CHARS kell), kivonat készült."
         private const val STYLED_RESPONSE_TOKENS = 1200
-        private const val BLOCK_TIMEOUT_MS = 120_000L
+        private const val BLOCK_TIMEOUT_MS = 240_000L
         private const val TOTAL_SUMMARY_MS = 10 * 60_000L
 
         /** A meleg Whisper-példány elengedése (pl. a Gemma betöltése előtt, memória miatt). */
@@ -521,6 +539,8 @@ class OfflinePipeline(
             return blocks
         }
         private val warmMutex = Mutex()
+        /** Egyszerre csak egy Gemma lehet a memóriában (jegyzet-feldolgozás és stílusgomb együtt futhat). */
+        private val gemmaMutex = Mutex()
         private val warmScope = CoroutineScope(
             SupervisorJob() + Dispatchers.Default)
         private var warmWhisper: Whisper? = null
@@ -644,22 +664,71 @@ class OfflinePipeline(
             return start.isNotBlank() && result.contains(start, ignoreCase = true)
         }
 
+        /**
+         * Átfedő darabok szövegének összeillesztése. 1.3: a darab végén félbevágott, vagy a következő elején
+         * rosszul hallott 1–2 szót is elhagyja („… Kovács Anna vállal.” + „Kovács Anna vállalta, hogy …”).
+         */
         fun mergeOverlap(prev: String, next: String, maxWords: Int = 20): String {
             val a = prev.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             val b = next.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             if (a.isEmpty()) return next.trim()
             if (b.isEmpty()) return prev.trim()
             fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{Nd}]"), "")
-            for (k in minOf(maxWords, a.size, b.size) downTo 2) {
-                if ((0 until k).all { norm(a[a.size - k + it]) == norm(b[it]) }) {
-                    return (a + b.drop(k)).joinToString(" ")
+            val na = a.map(::norm); val nb = b.map(::norm)
+
+            var bestLen = 0; var bestA = 0; var bestB = 0; var bestLoss = Int.MAX_VALUE
+            for (lostA in 0..2) for (lostB in 0..2) {
+                val endA = a.size - lostA
+                for (len in minOf(maxWords, endA, b.size - lostB) downTo 1) {
+                    if (!(0 until len).all { na[endA - len + it] == nb[lostB + it] }) continue
+                    val words = na.subList(endA - len, endA)
+                    // elhagyni csak akkor szabad, ha az egyezés nem véletlen (két apró szó kevés)
+                    val exact = lostA == 0 && lostB == 0
+                    val ok = if (exact) len >= 2 || words[0].length >= 4 else len >= 2 && words.any { it.length >= 4 }
+                    if (!ok) continue
+                    if (len > bestLen || (len == bestLen && lostA + lostB < bestLoss)) {
+                        bestLen = len; bestA = endA; bestB = lostB + len; bestLoss = lostA + lostB
+                    }
+                    break
                 }
             }
-            return (a + b).joinToString(" ")
+            if (bestLen == 0) return (a + b).joinToString(" ")
+            return (a.subList(0, bestA) + b.subList(bestB, b.size)).joinToString(" ")
         }
 
+        /**
+         * Beszédszünet keresése egy 16 bites mono PCM-darab második felében (1.3). A szünet közepének
+         * bájtpozícióját adja, vagy null-t, ha nincs elég csendes rész.
+         */
+        fun findQuietCut(pcm: ByteArray, sampleRate: Int, minSec: Double): Int? {
+            val frame = sampleRate / 50                       // 20 ms
+            val frames = pcm.size / 2 / frame
+            val window = 15                                   // 300 ms
+            val from = (minSec * 50).toInt()
+            if (frames - window <= from) return null
+            val rms = DoubleArray(frames) { f ->
+                var sum = 0.0
+                for (i in f * frame until (f + 1) * frame) {
+                    val v = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 0xff)).toDouble()
+                    sum += v * v
+                }
+                kotlin.math.sqrt(sum / frame)
+            }
+            val mean = rms.average()
+            var best = -1; var bestLevel = Double.MAX_VALUE
+            for (i in from..frames - window) {
+                var level = 0.0
+                for (k in 0 until window) level += rms[i + k]
+                level /= window
+                if (level <= bestLevel) { bestLevel = level; best = i }
+            }
+            return if (bestLevel <= mean * 0.3) (best + window / 2) * frame * 2 else null
+        }
+
+        /** Csendre jellemző kitalált Whisper-szöveg. 1.3: csak rövid darabnál, hogy valódi beszéd ne vesszen el. */
         fun isWhisperHallucination(text: String): Boolean {
             val clean = text.trim().lowercase()
+            if (clean.length > 80) return false
             val phrases = listOf(
                 "feliratozta", "köszönöm, hogy megnézték", "köszönöm a figyelmet",
                 "amara.org", "[zene]", "(zene)", "feliratok"

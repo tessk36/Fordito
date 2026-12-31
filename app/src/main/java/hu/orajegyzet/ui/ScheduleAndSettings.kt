@@ -48,6 +48,10 @@ fun ScheduleScreen(onBack: () -> Unit) {
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val s = Settings.get(ctx)
+                if (s.privacyLock) {
+                    photoStatus = "A képfelismerés a Geminivel fut, ezért Offline módban nem érhető el (Beállítások)."
+                    return@launch
+                }
                 if (s.geminiApiKey.isBlank()) {
                     photoStatus = "Ehhez Gemini API-kulcs kell (Beállítások)."
                     return@launch
@@ -188,7 +192,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val saved by Settings.flow(ctx).collectAsState(initial = AppSettings())
     var s by remember(saved) { mutableStateOf(saved) }
 
-    var expProc by remember { mutableStateOf(true) }
+    var expAdvanced by remember { mutableStateOf(false) }
     var expPerf by remember { mutableStateOf(false) }
     var expSchool by remember { mutableStateOf(false) }
     var expOnline by remember { mutableStateOf(false) }
@@ -284,108 +288,69 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            item {
-                SettingSection("Feldolgozás", expProc, { expProc = !expProc }) {
-                    Text("Alap elemző", fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !s.preferGemini, onClick = { s = s.copy(preferGemini = false) },
-                            label = { Text("Gemma 4 (helyben)") })
-                        FilterChip(selected = s.preferGemini, onClick = { s = s.copy(preferGemini = true) },
-                            label = { Text("Gemini (felhő)") })
-                    }
-                    Text(
-                        if (s.preferGemini) "A hangot a Gemini írja át és elemzi. Hálózat nélkül automatikusan " +
-                            "helyben készül (Whisper + Gemma 4)."
-                        else "Minden a telefonon készül (Whisper + Gemma 4). A Gemini csak kérésre fut, " +
-                            "pl. „Újrafogalmazás Geminivel”.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
-                    )
-                    if (s.preferGemini) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(checked = s.wifiOnly, onCheckedChange = { s = s.copy(wifiOnly = it) })
-                            Spacer(Modifier.width(8.dp))
-                            Text("Gemini csak Wi-Fi-n (mobilneten helyben készül)")
+            // 1.3: egyetlen döntés – mi hagyhatja el a telefont
+            items(hu.orajegyzet.data.ProcessingMode.entries) { m ->
+                val selected = s.procMode == m
+                Card(
+                    onClick = { s = s.copy(procMode = m) },
+                    colors = CardDefaults.cardColors(containerColor =
+                        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected, onClick = { s = s.copy(procMode = m) })
+                        Column(Modifier.weight(1f)) {
+                            Text(m.label, fontWeight = FontWeight.Bold)
+                            Text(m.description, fontSize = 13.sp)
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = s.privacyLock, onCheckedChange = { s = s.copy(privacyLock = it) })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Adatvédelmi zár — a hang és a szöveg soha nem hagyja el a készüléket (kérésre sem fut Gemini)")
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    Text("Leirat (Whisper, helyben)", fontWeight = FontWeight.Medium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = s.whisperAccurate, onCheckedChange = { s = s.copy(whisperAccurate = it) })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Pontosabb átírás (5 változatot mérlegel; kb. 1,5–2× lassabb)")
-                    }
-                    OutlinedTextField(
-                        value = s.whisperGlossary,
-                        onValueChange = { s = s.copy(whisperGlossary = it) },
-                        label = { Text("Szótár: nevek, szakszavak (vesszővel)") },
-                        placeholder = { Text("pl. Kovács Anna, ISO 27001, kockázatelemzés") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 2
-                    )
-                    Text("A felvétel témája automatikusan hozzáadódik. A Whisper ezeknek a szavaknak az írásmódját " +
-                        "követi; a túl hosszú lista (${hu.orajegyzet.ai.WhisperPrompt.MAX_CHARS} karakter fölött) levágódik.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    // 1.1.3: egyértelmű kijelzés, mi fog ténylegesen futni a mostani beállításokkal
-                    val effective = hu.orajegyzet.ai.EngineRouting.describe(
-                        preferGemini = s.preferGemini,
-                        privacyLock = s.privacyLock,
-                        hasApiKey = s.geminiApiKey.isNotBlank(),
-                        gemmaInstalled = modelStatus.gemmaInstalled
-                    )
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                        Text("Jelenleg: $effective", modifier = Modifier.padding(10.dp), fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+            item {
+                val missing = hu.orajegyzet.ai.EngineRouting.missing(s.procMode, s.geminiApiKey.isNotBlank(),
+                    modelStatus.whisperInstalled, modelStatus.gemmaInstalled, s.summaryEnabled)
+                Card(colors = CardDefaults.cardColors(containerColor =
+                    if (missing.isEmpty()) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(if (missing.isEmpty()) "✅ Használatra kész" else "Hiányzik: ${missing.joinToString(", ")}",
+                            fontWeight = FontWeight.Medium,
+                            color = if (missing.isEmpty()) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onErrorContainer)
+                        if (missing.any { "modell" in it } && !expModels) {
+                            TextButton(onClick = { expModels = true }) { Text("Modellek megnyitása") }
+                        }
                     }
                 }
             }
             item {
-                // 1.1.7: a többi szakaszhoz hasonlóan összecsukható; a fejléc mutatja az állapotot
-                SettingSection("Iskolai mód: " + if (s.schoolMode) "be" else "ki", expSchool, { expSchool = !expSchool }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Iskolai mód (órarend, csengetés, widget)", modifier = Modifier.weight(1f))
-                        Switch(checked = s.schoolMode, onCheckedChange = { s = s.copy(schoolMode = it) })
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Összefoglaló is készüljön", modifier = Modifier.weight(1f))
+                            Switch(checked = s.summaryEnabled, onCheckedChange = { s = s.copy(summaryEnabled = it) })
+                        }
+                        if (s.procMode != hu.orajegyzet.data.ProcessingMode.ONLINE) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Pontosabb leirat (kb. 1,5–2× lassabb)", modifier = Modifier.weight(1f))
+                                Switch(checked = s.whisperAccurate, onCheckedChange = { s = s.copy(whisperAccurate = it) })
+                            }
+                            OutlinedTextField(
+                                value = s.whisperGlossary,
+                                onValueChange = { s = s.copy(whisperGlossary = it) },
+                                label = { Text("Nevek, szakszavak (vesszővel)") },
+                                placeholder = { Text("pl. Kovács Anna, vonalkódolvasó") },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2
+                            )
+                        }
                     }
-                    Text("Kikapcsolva az órarend és a csengetés rejtve van, az adatok megmaradnak.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
-            item {
-                SettingSection("Teljesítmény / haladó", expPerf, { expPerf = !expPerf }) {
-                    IntFieldRow("Whisper szálszám (2–8)", s.whisperThreads, 2..8) { s = s.copy(whisperThreads = it) }
+            if (s.procMode != hu.orajegyzet.data.ProcessingMode.OFFLINE) item {
+                SettingSection("Gemini (API-kulcs, modell)", expOnline || s.geminiApiKey.isBlank(), { expOnline = !expOnline }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = s.keepModelWarm, onCheckedChange = { s = s.copy(keepModelWarm = it) })
+                        Switch(checked = s.wifiOnly, onCheckedChange = { s = s.copy(wifiOnly = it) })
                         Spacer(Modifier.width(8.dp))
-                        Text("Modell melegen tartása (ne töltse újra minden felvételnél)")
-                    }
-                    IntFieldRow("Melegen tartás (perc)", s.warmMinutes, 1..60) { s = s.copy(warmMinutes = it) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = s.stagedDisplay, onCheckedChange = { s = s.copy(stagedDisplay = it) })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Szakaszos megjelenítés (előbb a leirat, utána az összefoglaló)")
-                    }
-                    IntFieldRow("Felvétel-darab (mp)", s.whisperChunkSec, 10..120) { s = s.copy(whisperChunkSec = it) }
-                    IntFieldRow("Darab-átfedés (mp)", s.whisperOverlapSec, 0..10) { s = s.copy(whisperOverlapSec = it) }
-                    IntFieldRow("Összefoglaló-blokk (karakter)", s.summaryBlockChars, 1500..6000) { s = s.copy(summaryBlockChars = it) }
-                    IntFieldRow("Hang megtartása (perc)", s.audioRetentionMin, 1..1440) { s = s.copy(audioRetentionMin = it) }
-                    Text("A darabolás a hosszú felvételeknél számít; a default a mostani működés. " +
-                        "Több szál gyorsabb lehet, de melegedésnél kevesebb (4–5) stabilabb.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                }
-            }
-            item {
-                SettingSection("Online (Gemini)", expOnline, { expOnline = !expOnline }) {
-                    if (s.privacyLock || !s.preferGemini) {
-                        Text(
-                            if (s.privacyLock) "⚠️ Az adatvédelmi zár be van kapcsolva, ezért a Gemini nem fut (minden helyben készül). A Gemini használatához kapcsold ki a zárat a Feldolgozás kártyán."
-                            else "ℹ️ Az alap elemző a Gemma 4, ezért a Gemini csak kérésre fut (pl. „Újrafogalmazás Geminivel”), vagy ha nincs telepített Gemma-modell. Átállítás: Feldolgozás → Alap elemző.",
-                            color = if (s.privacyLock) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp, fontWeight = FontWeight.Medium
-                        )
+                        Text("Gemini csak Wi-Fi-n")
                     }
                     OutlinedTextField(
                         value = s.geminiApiKey,
@@ -499,27 +464,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                SettingSection("Napi e-mail kivonat", expEmail, { expEmail = !expEmail }) {
-                    OutlinedTextField(s.email, { s = s.copy(email = it) },
-                        label = { Text("Címzett email") }, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(s.smtpHost, { s = s.copy(smtpHost = it) },
-                            label = { Text("SMTP host") }, modifier = Modifier.weight(2f))
-                        OutlinedTextField(s.smtpPort.toString(),
-                            { v -> v.toIntOrNull()?.let { s = s.copy(smtpPort = it) } },
-                            label = { Text("Port") }, modifier = Modifier.weight(1f))
-                    }
-                    OutlinedTextField(s.smtpUser, { s = s.copy(smtpUser = it) },
-                        label = { Text("SMTP felhasználó (email)") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(s.smtpPass, { s = s.copy(smtpPass = it) },
-                        label = { Text("SMTP jelszó (Gmail: alkalmazásjelszó)") },
-                        modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(s.digestHour.toString(),
-                        { v -> v.toIntOrNull()?.takeIf { it in 0..23 }?.let { s = s.copy(digestHour = it) } },
-                        label = { Text("Kivonat kiküldése (óra, 0–23)") }, modifier = Modifier.fillMaxWidth())
-                }
-            }
-            item {
                 SettingSection("Modellek", expModels, { expModels = !expModels }) {
                     // 1.1.4: a betöltött modellek pontos azonosítása
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
@@ -612,6 +556,66 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                     Text("Importáláskor kb. kétszer annyi szabad hely kell, mint a fájl mérete; az import után a " +
                         "Letöltések mappából törölhető. A Gemma letöltésénél a Hugging Face kérheti a licenc elfogadását.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+            }
+            item {
+                OutlinedButton(onClick = { expAdvanced = !expAdvanced }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (expAdvanced) "Haladó beállítások elrejtése" else "Haladó beállítások")
+                }
+            }
+            if (expAdvanced) item {
+                SettingSection("Teljesítmény", expPerf, { expPerf = !expPerf }) {
+                    IntFieldRow("Whisper szálszám (2–8)", s.whisperThreads, 2..8) { s = s.copy(whisperThreads = it) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = s.keepModelWarm, onCheckedChange = { s = s.copy(keepModelWarm = it) })
+                        Spacer(Modifier.width(8.dp))
+                        Text("Modell melegen tartása (ne töltse újra minden felvételnél)")
+                    }
+                    IntFieldRow("Melegen tartás (perc)", s.warmMinutes, 1..60) { s = s.copy(warmMinutes = it) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = s.stagedDisplay, onCheckedChange = { s = s.copy(stagedDisplay = it) })
+                        Spacer(Modifier.width(8.dp))
+                        Text("Szakaszos megjelenítés (előbb a leirat, utána az összefoglaló)")
+                    }
+                    IntFieldRow("Felvétel-darab (mp)", s.whisperChunkSec, 10..120) { s = s.copy(whisperChunkSec = it) }
+                    IntFieldRow("Darab-átfedés (mp)", s.whisperOverlapSec, 0..10) { s = s.copy(whisperOverlapSec = it) }
+                    IntFieldRow("Összefoglaló-blokk (karakter)", s.summaryBlockChars, 1500..6000) { s = s.copy(summaryBlockChars = it) }
+                    IntFieldRow("Hang megtartása (perc)", s.audioRetentionMin, 1..1440) { s = s.copy(audioRetentionMin = it) }
+                    Text("A darabolás a hosszú felvételeknél számít; a default a mostani működés. " +
+                        "Több szál gyorsabb lehet, de melegedésnél kevesebb (4–5) stabilabb.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+            }
+            if (expAdvanced) item {
+                SettingSection("Napi e-mail kivonat", expEmail, { expEmail = !expEmail }) {
+                    OutlinedTextField(s.email, { s = s.copy(email = it) },
+                        label = { Text("Címzett email") }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(s.smtpHost, { s = s.copy(smtpHost = it) },
+                            label = { Text("SMTP host") }, modifier = Modifier.weight(2f))
+                        OutlinedTextField(s.smtpPort.toString(),
+                            { v -> v.toIntOrNull()?.let { s = s.copy(smtpPort = it) } },
+                            label = { Text("Port") }, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(s.smtpUser, { s = s.copy(smtpUser = it) },
+                        label = { Text("SMTP felhasználó (email)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(s.smtpPass, { s = s.copy(smtpPass = it) },
+                        label = { Text("SMTP jelszó (Gmail: alkalmazásjelszó)") },
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(s.digestHour.toString(),
+                        { v -> v.toIntOrNull()?.takeIf { it in 0..23 }?.let { s = s.copy(digestHour = it) } },
+                        label = { Text("Kivonat kiküldése (óra, 0–23)") }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            if (expAdvanced) item {
+                // 1.1.7: a többi szakaszhoz hasonlóan összecsukható; a fejléc mutatja az állapotot
+                SettingSection("Iskolai mód: " + if (s.schoolMode) "be" else "ki", expSchool, { expSchool = !expSchool }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Iskolai mód (órarend, csengetés, widget)", modifier = Modifier.weight(1f))
+                        Switch(checked = s.schoolMode, onCheckedChange = { s = s.copy(schoolMode = it) })
+                    }
+                    Text("Kikapcsolva az órarend és a csengetés rejtve van, az adatok megmaradnak.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }

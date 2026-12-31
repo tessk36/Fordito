@@ -2,6 +2,7 @@ package hu.orajegyzet.ai
 
 import android.content.Context
 import android.util.Log
+import com.google.ai.edge.litertlm.ActivationDataType
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -33,6 +34,27 @@ object GemmaModel {
     const val MODEL_NAME = "gemma.litertlm"
     /** Régi (1.0.x, MediaPipe) rögzített nevek – migrációhoz és takarításhoz. */
     val LEGACY_NAMES = setOf("gemma.task", "gemma.bin")
+
+    private const val PRECISE_MARKER = "gemma.precise"
+
+    /** 1.3: a telepített modellhez pontosabb (32 bites) GPU-számolás kell, mert a gyorsabb halandzsát adott. */
+    fun isPrecise(ctx: Context): Boolean = File(modelsDir(ctx), PRECISE_MARKER).exists()
+
+    fun setPrecise(ctx: Context, precise: Boolean) {
+        val f = File(modelsDir(ctx), PRECISE_MARKER)
+        if (precise) f.writeText("1") else f.delete()
+    }
+
+    /**
+     * Modellenként külön gyorsítótár-mappa (1.3). A motor a futása alatt az útvonalhoz megjegyzi a modell
+     * azonosítóját, így közös mappánál egy modellcsere után a régi modell gyorsítótárát használhatná.
+     */
+    fun cacheDirFor(ctx: Context, model: File, precise: Boolean): File {
+        val name = "gemma_${model.length()}_${model.lastModified()}" + if (precise) "_f32" else ""
+        ctx.cacheDir.listFiles()?.filter { it.name.startsWith("gemma") && it.name != name }
+            ?.forEach { it.deleteRecursively() }
+        return File(ctx.cacheDir, name).apply { mkdirs() }
+    }
 
     fun modelsDir(ctx: Context): File = File(ctx.filesDir, "models").apply { mkdirs() }
 
@@ -130,17 +152,20 @@ class GemmaSession private constructor(
     /** A ténylegesen használt gyorsító: „GPU" vagy „CPU". */
     val backendName: String,
     /** Ha a GPU nem indult el, és a processzor ugrott be: a GPU hibája (1.2.2). */
-    val gpuError: String? = null
+    val gpuError: String? = null,
+    val precise: Boolean = false
 ) : Closeable {
 
     /** Kiírható gyorsító-állapot, hogy a processzorra váltás ne maradjon rejtve. */
-    val backendLabel: String get() = describeBackend(backendName, gpuError)
+    val backendLabel: String get() = describeBackend(backendName, gpuError, precise)
 
     @Volatile private var abandoned = false
 
-    fun generate(instruction: String, timeoutMs: Long = 120_000L): String {
+    fun generate(
+        instruction: String, timeoutMs: Long = 120_000L, maxOutputTokens: Int = MAX_OUTPUT_TOKENS
+    ): String {
         if (abandoned) throw GemmaTimeoutException("A Gemma egy korábbi időtúllépés miatt nem használható, próbáld újra.")
-        val future = executor.submit(Callable { generateBlocking(instruction) })
+        val future = executor.submit(Callable { generateBlocking(instruction, maxOutputTokens) })
         return try {
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
@@ -152,10 +177,11 @@ class GemmaSession private constructor(
         }
     }
 
-    private fun generateBlocking(instruction: String): String {
+    private fun generateBlocking(instruction: String, maxOutputTokens: Int): String {
         val config = ConversationConfig(
             systemInstruction = Contents.of(SYSTEM_INSTRUCTION),
-            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.3)
+            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.3),
+            maxOutputToken = maxOutputTokens   // 1.3: elszabadult válasz ne fusson a teljes keret végéig
         )
         return engine.createConversation(config).use { conversation ->
             conversation.sendMessage(instruction).toString().trim()
@@ -168,9 +194,17 @@ class GemmaSession private constructor(
         executor.shutdown()
     }
 
+    /** Lezárás, és megvárja, hogy a memória tényleg felszabaduljon (két betöltés között). */
+    fun closeAndWait(timeoutMs: Long = 20_000L) {
+        close()
+        runCatching { executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+
     companion object {
-        fun describeBackend(name: String, gpuError: String?): String =
-            if (gpuError == null) name else "$name (a GPU nem indult el: $gpuError)"
+        const val MAX_OUTPUT_TOKENS = 1500
+
+        fun describeBackend(name: String, gpuError: String?, precise: Boolean = false): String =
+            if (gpuError == null) name + (if (precise && name == "GPU") ", pontosabb számolással" else "") else "$name (a GPU nem indult el: $gpuError)"
 
         /**
          * Tokenkeret (bemenet + válasz együtt), az EngineConfig.maxNumTokens értéke.
@@ -195,7 +229,9 @@ class GemmaSession private constructor(
          * Betöltés: először GPU-n, hiba esetén CPU-n. Az initialize() akár 10–30 mp is lehet,
          * ezért háttérszálon, időkorláttal fut.
          */
-        fun open(ctx: Context, file: File, timeoutMs: Long = 180_000L, preferGpu: Boolean = true): GemmaSession {
+        fun open(ctx: Context, file: File, timeoutMs: Long = 180_000L, preferGpu: Boolean = true,
+                 precise: Boolean = GemmaModel.isPrecise(ctx)): GemmaSession {
+            val cacheDir = GemmaModel.cacheDirFor(ctx, file, precise)
             val order = if (preferGpu) listOf("GPU", "CPU") else listOf("CPU")
             var lastError: Throwable? = null
             val reasons = mutableListOf<String>()   // 1.2.1: a GPU hibája is látszik, nem csak a CPU-é
@@ -209,7 +245,8 @@ class GemmaSession private constructor(
                             modelPath = file.absolutePath,
                             backend = backend,
                             maxNumTokens = MAX_TOKENS,
-                            cacheDir = ctx.cacheDir.absolutePath
+                            cacheDir = cacheDir.absolutePath,
+                            activationDataType = if (precise && backendName == "GPU") ActivationDataType.FLOAT32 else null
                         )
                     )
                     try {
@@ -224,7 +261,7 @@ class GemmaSession private constructor(
                     val engine = future.get(timeoutMs, TimeUnit.MILLISECONDS)
                     Log.i("FuleloAI", "Gemma betöltve: backend=$backendName, ${System.currentTimeMillis() - started} ms")
                     return GemmaSession(engine, executor, System.currentTimeMillis() - started, backendName,
-                        reasons.firstOrNull()?.removePrefix("GPU: "))
+                        reasons.firstOrNull()?.removePrefix("GPU: "), precise)
                 } catch (e: TimeoutException) {
                     executor.shutdown()
                     throw GemmaTimeoutException("A Gemma-modell betöltése ${timeoutMs / 1000} mp alatt nem fejeződött be.")

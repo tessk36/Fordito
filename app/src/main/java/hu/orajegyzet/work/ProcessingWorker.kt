@@ -11,13 +11,17 @@ import androidx.work.*
 import hu.orajegyzet.App
 import hu.orajegyzet.MainActivity
 import hu.orajegyzet.R
+import hu.orajegyzet.ai.EngineRouting.Step
+import hu.orajegyzet.ai.Extractive
 import hu.orajegyzet.ai.GeminiPipeline
 import hu.orajegyzet.ai.ModeSelector
+import hu.orajegyzet.ai.NoteResult
 import hu.orajegyzet.ai.OfflinePipeline
 import hu.orajegyzet.ai.SummaryEngine
 import hu.orajegyzet.ai.WhisperPrompt
 import android.util.Log
 import hu.orajegyzet.data.Db
+import hu.orajegyzet.data.Note
 import hu.orajegyzet.data.NoteStatus
 import hu.orajegyzet.data.Settings
 import kotlinx.coroutines.CancellationException
@@ -54,7 +58,9 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         val dao = db.noteDao()
         val note = dao.byId(noteId) ?: return Result.failure()
         val settings = Settings.get(applicationContext)
-        val online = ModeSelector.choose(applicationContext, settings)
+        val forceLocal = inputData.getBoolean(KEY_FORCE_LOCAL, false)
+        val waited = inputData.getBoolean(KEY_WAITED, false)
+        val plan = ModeSelector.plan(applicationContext, settings, forceLocal, waited)
         val dateLabel = "${note.dateIso} %d:%02d".format(note.startMin / 60, note.startMin % 60)
         val resummarize = inputData.getBoolean(KEY_RESUMMARIZE, false)
 
@@ -64,30 +70,49 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             lastStep = text
             runCatching { dao.setProgress(noteId, text) }
         }
-        Log.i("FuleloAI", "route=${if (online) "GEMINI model=${settings.geminiModel}" else "OFFLINE"} " +
-            "mode=${settings.mode} privacy=${settings.privacyLock} key=${settings.geminiApiKey.isNotBlank()}")
+        Log.i("FuleloAI", "mode=${settings.procMode} forceLocal=$forceLocal plan=$plan model=${settings.geminiModel}")
 
         // ÚJRA-ÖSSZEFOGLALÁS / HANG FELDOLGOZÁS:
         // Ha van leirat, arról dolgozik. Ha nincs leirat, de megvan a hangfájl, átvált teljes hangfeldolgozásra!
         if (resummarize && note.transcript.isNotBlank()) {
+            if (plan.summary == Step.WAIT_NETWORK || plan.summary == Step.NEED_KEY) {
+                dao.update(note.copy(status = NoteStatus.DONE, progress = null,
+                    summary = note.summary.ifBlank { Extractive.summarize(note.transcript, 8) },
+                    summaryEngine = note.summaryEngine ?: SummaryEngine.EXTRACTIVE,
+                    summaryWarning = if (plan.summary == Step.NEED_KEY) NO_KEY else WAITING))
+                if (plan.summary == Step.WAIT_NETWORK) enqueueWhenOnline(applicationContext, noteId, true, settings.wifiOnly)
+                return Result.success()
+            }
+            val gemini = plan.summary == Step.GEMINI
             dao.update(note.copy(status = NoteStatus.PROCESSING,
-                progress = if (online) "Összefoglaló: Gemini" else "Összefoglaló előkészítése…"))
+                progress = if (gemini) "Összefoglaló: Gemini" else "Összefoglaló előkészítése…"))
             return try {
-                val pipeline = if (online)
+                val pipeline = if (gemini)
                     GeminiPipeline(settings.geminiApiKey, settings.geminiModel)
                 else OfflinePipeline(applicationContext, settings.useGemma,
                     summaryBlockChars = settings.summaryBlockChars, onProgress = step)
-                val r = withTimeout(12 * 60_000L) {
+                val r = withTimeout(20 * 60_000L) {
                     pipeline.resummarize(note.transcript, note.subject, dateLabel, note.lessonId != null)
                 }
                 dao.update(note.copy(status = NoteStatus.DONE, summary = r.summary,
                     structured = r.structured, keywords = r.keywords.joinToString(", "), error = "",
-                    summaryEngine = r.engine ?: if (online) SummaryEngine.GEMINI else null,
+                    summaryEngine = r.engine ?: if (gemini) SummaryEngine.GEMINI else null,
+                    processedOnline = if (gemini) true else note.processedOnline,
                     summaryWarning = r.warning, progress = null))
+                // a hálózatra várt első összefoglaló döntései és feladatai is bekerülnek a projektbe
+                if (waited) saveExtracted(db, note, r)
                 Result.success()
+            } catch (e: TimeoutCancellationException) {
+                dao.update(note.copy(status = NoteStatus.DONE, progress = null,
+                    error = "Az újra-összefoglalás túl sokáig tartott."))
+                Result.failure()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (waited && e is java.io.IOException && runAttemptCount < 3) {
+                    dao.update(note.copy(status = NoteStatus.DONE, progress = null, summaryWarning = WAITING))
+                    return Result.retry()
+                }
                 dao.update(note.copy(status = NoteStatus.DONE, progress = null,
                     error = "Újra-összefoglalás hiba: ${e.message}"))
                 Result.failure()
@@ -101,6 +126,20 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
 
+        // 1.3: Online módban hálózat vagy kulcs nélkül a felvétel vár; helyben csak kérésre készül el.
+        if (audio != null && audio.exists()) when (plan.transcript) {
+            Step.WAIT_NETWORK -> {
+                dao.update(note.copy(status = NoteStatus.QUEUED, progress = "$PAUSED Hálózatra vár (Online mód)", error = ""))
+                enqueueWhenOnline(applicationContext, noteId, false, settings.wifiOnly)
+                return Result.success()
+            }
+            Step.NEED_KEY -> {
+                dao.update(note.copy(status = NoteStatus.QUEUED, progress = "$PAUSED Hiányzik a Gemini API-kulcs (Online mód)", error = ""))
+                return Result.success()
+            }
+            else -> Unit
+        }
+        val online = plan.transcript == Step.GEMINI
         dao.update(note.copy(status = NoteStatus.PROCESSING,
             progress = if (online) "Leirat és elemzés: Gemini (${settings.geminiModel})" else "Leirat előkészítése (Whisper)…"))
 
@@ -127,31 +166,42 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         validTranscript = offline.transcribeOnly(audio.absolutePath)
                     }
                 }
-                res.copy(transcript = validTranscript.ifBlank { note.transcript },
+                val full = res.copy(transcript = validTranscript.ifBlank { note.transcript },
                     engine = res.engine ?: SummaryEngine.GEMINI)
+                if (settings.summaryEnabled) full else transcriptOnly(full.transcript)
             } else if (audio != null && audio.exists()) {
                 val pipeline = OfflinePipeline(
                     applicationContext, settings.useGemma, settings.whisperThreads,
                     settings.keepModelWarm, settings.warmMinutes, settings.summaryBlockChars,
                     settings.whisperChunkSec, settings.whisperOverlapSec, step,
                     whisperPrompt = whisperPrompt, whisperAccurate = settings.whisperAccurate)
-                if (settings.stagedDisplay) {
-                    val transcript = withTimeout(transcribeTimeout) {
-                        pipeline.transcribeOnly(audio.absolutePath) { partial ->
-                            dao.update(note.copy(status = NoteStatus.PROCESSING, transcript = partial,
-                                processedOnline = false, summary = "(leirat készül…)", error = "",
-                                progress = lastStep))
-                        }
+                val transcript = withTimeout(transcribeTimeout) {
+                    pipeline.transcribeOnly(audio.absolutePath) { partial ->
+                        if (settings.stagedDisplay) dao.update(note.copy(status = NoteStatus.PROCESSING, transcript = partial,
+                            processedOnline = false, summary = "(leirat készül…)", error = "",
+                            progress = lastStep))
                     }
+                }
+                if (!settings.summaryEnabled) transcriptOnly(transcript) else {
                     dao.update(note.copy(status = NoteStatus.PROCESSING, transcript = transcript,
                         processedOnline = false, summary = "(összefoglaló készül…)", error = "",
-                        progress = "Összefoglaló előkészítése…"))
-                    withTimeout(12 * 60_000L) {
-                        pipeline.finishSummary(transcript, note.subject, dateLabel, note.lessonId != null)
-                    }
-                } else {
-                    withTimeout(transcribeTimeout + 12 * 60_000L) {
-                        pipeline.process(audio.absolutePath, note.subject, dateLabel, note.lessonId != null)
+                        progress = if (plan.summary == Step.GEMINI) "Összefoglaló: Gemini" else "Összefoglaló előkészítése…"))
+                    when (plan.summary) {
+                        Step.LOCAL -> withTimeout(20 * 60_000L) {
+                            pipeline.finishSummary(transcript, note.subject, dateLabel, note.lessonId != null)
+                        }
+                        Step.GEMINI -> if (transcript.isBlank()) extract(transcript, "A leirat üres, nincs mit összefoglalni.")
+                            else try {
+                                GeminiPipeline(settings.geminiApiKey, settings.geminiModel)
+                                    .resummarize(transcript, note.subject, dateLabel, note.lessonId != null)
+                                    .copy(engine = SummaryEngine.GEMINI)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                extract(transcript, "A Gemini nem készítette el az összefoglalót (${e.message}). Kivonat látható.")
+                            }
+                        Step.WAIT_NETWORK -> extract(transcript, WAITING)
+                        Step.NEED_KEY -> extract(transcript, NO_KEY)
                     }
                 }
             } else {
@@ -165,7 +215,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     summary = r.summary,
                     structured = r.structured,
                     keywords = r.keywords.joinToString(", "),
-                    processedOnline = online,
+                    processedOnline = online || r.engine == SummaryEngine.GEMINI,
                     error = "",
                     summaryEngine = r.engine,
                     summaryWarning = r.warning,
@@ -174,13 +224,8 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             )
 
             // Kinyert döntések és feladatok mentése az aktív projekthez
-            val targetProjectId = note.projectId ?: "prj-01"
-            r.decisions.forEach { dec ->
-                db.projectEventDao().insert(dec.copy(projectId = targetProjectId, sourceMeetingId = note.id.toString()))
-            }
-            r.tasks.forEach { task ->
-                db.ganttTaskDao().insert(task.copy(projectId = targetProjectId))
-            }
+            saveExtracted(db, note, r)
+            if (r.warning == WAITING) enqueueWhenOnline(applicationContext, noteId, true, settings.wifiOnly)
 
             if (audio != null && audio.exists()) {
                 AudioCleanupWorker.schedule(applicationContext, audio.absolutePath, noteId, settings.audioRetentionMin)
@@ -205,6 +250,21 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
+    private suspend fun saveExtracted(db: Db, note: Note, r: NoteResult) {
+        val targetProjectId = note.projectId ?: "prj-01"
+        r.decisions.forEach { dec ->
+            db.projectEventDao().insert(dec.copy(projectId = targetProjectId, sourceMeetingId = note.id.toString()))
+        }
+        r.tasks.forEach { task -> db.ganttTaskDao().insert(task.copy(projectId = targetProjectId)) }
+    }
+
+    private fun transcriptOnly(transcript: String) = NoteResult(transcript, "", "", emptyList())
+
+    /** Leirat + helyi kivonat, az okkal együtt. */
+    private fun extract(transcript: String, why: String) = NoteResult(
+        transcript, Extractive.summarize(transcript, 8), Extractive.bulletNotes(transcript, 6),
+        Extractive.keywords(transcript, 8), engine = SummaryEngine.EXTRACTIVE, warning = why)
+
     private fun notifyDone(subject: String, noteId: Long) {
         val pi = PendingIntent.getActivity(
             applicationContext, noteId.toInt(),
@@ -225,11 +285,40 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     companion object {
         const val KEY_NOTE_ID = "noteId"
         const val KEY_RESUMMARIZE = "resummarize"
+        const val KEY_FORCE_LOCAL = "forceLocal"
+        const val KEY_WAITED = "waited"
+        /** A várakozó jegyzet haladás-szövegének eleje; a lista ebből tudja, hogy gombot kell mutatnia. */
+        const val PAUSED = "⏸"
+        const val WAITING = "Az összefoglaló a hálózatra vár, magától elkészül. Addig kivonat látható."
+        const val NO_KEY = "Nincs megadva Gemini API-kulcs (Beállítások), ezért kivonat készült."
         const val FG_ID = 4242
 
-        fun resummarize(ctx: Context, noteId: Long) {
+        /** Folytatás, amint van megfelelő hálózat. */
+        private fun enqueueWhenOnline(ctx: Context, noteId: Long, resummarize: Boolean, wifiOnly: Boolean) {
             val req = OneTimeWorkRequestBuilder<ProcessingWorker>()
-                .setInputData(workDataOf(KEY_NOTE_ID to noteId, KEY_RESUMMARIZE to true))
+                .setInputData(workDataOf(KEY_NOTE_ID to noteId, KEY_RESUMMARIZE to resummarize, KEY_WAITED to true))
+                .setConstraints(Constraints.Builder()
+                    .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("wait_$noteId", ExistingWorkPolicy.REPLACE, req)
+        }
+
+        /** Várakozó felvétel elindítása: helyben (Whisper + Gemma), vagy újra a beállított módban. */
+        fun processPaused(ctx: Context, noteId: Long, local: Boolean) {
+            val wm = WorkManager.getInstance(ctx)
+            wm.cancelUniqueWork("wait_$noteId")
+            val req = OneTimeWorkRequestBuilder<ProcessingWorker>()
+                .setInputData(workDataOf(KEY_NOTE_ID to noteId, KEY_FORCE_LOCAL to local))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build()
+            wm.enqueueUniqueWork("process_$noteId", ExistingWorkPolicy.REPLACE, req)
+        }
+
+        fun resummarize(ctx: Context, noteId: Long, local: Boolean = false) {
+            WorkManager.getInstance(ctx).cancelUniqueWork("wait_$noteId")
+            val req = OneTimeWorkRequestBuilder<ProcessingWorker>()
+                .setInputData(workDataOf(KEY_NOTE_ID to noteId, KEY_RESUMMARIZE to true, KEY_FORCE_LOCAL to local))
                 .build()
             WorkManager.getInstance(ctx)
                 .enqueueUniqueWork("resummarize_$noteId", ExistingWorkPolicy.REPLACE, req)

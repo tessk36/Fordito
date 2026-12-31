@@ -44,9 +44,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by hu.orajegyzet.data.Settings.flow(this)
                 .collectAsState(initial = hu.orajegyzet.data.AppSettings())
-            // A téma az alap elemző szerint vált (1.1.3): Gemma 4 vagy adatvédelmi zár = meleg
+            // A téma a mód szerint vált (1.3): Offline és Vegyes = meleg
             // borostyán (helyben); Gemini = hűvös zöld (felhő).
-            val online = settings.preferGemini && !settings.privacyLock
+            val online = settings.procMode == hu.orajegyzet.data.ProcessingMode.ONLINE
 
             hu.orajegyzet.ui.OraJegyzetTheme(online = online) {
                 Surface(color = MaterialTheme.colorScheme.background) {

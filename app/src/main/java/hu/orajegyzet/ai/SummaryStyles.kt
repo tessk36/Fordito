@@ -28,7 +28,22 @@ object SummaryStyles {
 
     private const val RULES =
         "\n\nSzabályok: kizárólag a szövegben szereplő tényeket használd; ne találj ki nevet, dátumot vagy számot. " +
+            "A neveket, dátumokat, időpontokat és összegeket pontosan vedd át; a felelőst mindig névvel írd. " +
+            "Ha egy időpont módosult, az újat add meg. Rövid, egyszerű, nyelvtanilag hibátlan magyar mondatokat írj. " +
+            "A leirat gépi: az értelmetlen vagy félbeszakadt szavakat ne vedd át. " +
             "Magyarul válaszolj, bevezető és záró megjegyzés nélkül, pontosan a megadott szerkezetben."
+
+    /** A felvételek alapértelmezett összefoglalója (1.3). */
+    val DEFAULT: String = """
+        Tömör emlékeztetőt írj a leiratból, pontosan ezzel a szerkezettel:
+        **Lényeg:** 1–2 teljes mondat arról, miről volt szó.
+        **Döntések:** felsorolás, a hozzájuk tartozó dátummal, időponttal vagy összeggel.
+        **Feladatok:** felsorolás „név: feladat – határidő” formában.
+        **Kockázatok:** felsorolás.
+        **Nyitott kérdések:** amiről szó volt, de nem született döntés.
+        **További adatok:** egyéb fontos létszámok, összegek, időpontok.
+        Amelyik részhez a szövegben nincs adat, azt teljesen hagyd ki.
+    """.trimIndent() + RULES
 
     fun instruction(style: Style): String = when (style) {
         Style.EXECUTIVE -> """

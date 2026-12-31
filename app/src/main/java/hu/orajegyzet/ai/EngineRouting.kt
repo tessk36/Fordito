@@ -1,55 +1,36 @@
 package hu.orajegyzet.ai
 
+import hu.orajegyzet.data.ProcessingMode
+
 /**
- * Melyik motor dolgozzon (1.1.3) – tiszta logika, Android nélkül, így tesztelhető.
- *
- * A beállításokból már csak ez a három számít:
- *  - alap elemző (Gemma 4 helyben / Gemini felhő),
- *  - adatvédelmi zár,
- *  - csak Wi-Fi-n (a hálózat-ellenőrzés része).
- * A korábbi „Mód” (Offline / Online / Automatikus) megszűnt: a működés mindig automatikus.
+ * Mi hol fusson (1.3) – tiszta logika, Android nélkül, így tesztelhető.
+ * A mód dönt; csendes átváltás nincs: ha a módhoz hálózat vagy kulcs kell és nincs, azt a terv jelzi.
  */
 object EngineRouting {
 
-    enum class Route { GEMINI, GEMMA, EXTRACTIVE }
+    enum class Step { LOCAL, GEMINI, WAIT_NETWORK, NEED_KEY }
 
-    /**
-     * @param network van-e megfelelő hálózat (a „csak Wi-Fi-n” beállítással együtt)
-     * @return a ténylegesen futó elemző
-     */
-    fun decide(
-        preferGemini: Boolean,
-        privacyLock: Boolean,
-        hasApiKey: Boolean,
-        gemmaInstalled: Boolean,
-        network: Boolean
-    ): Route {
-        val geminiAvailable = !privacyLock && hasApiKey && network
-        return when {
-            preferGemini && geminiAvailable -> Route.GEMINI
-            gemmaInstalled -> Route.GEMMA
-            // Gemma-alap, de nincs telepített modell: tartalékként a Gemini, ha elérhető
-            geminiAvailable -> Route.GEMINI
-            else -> Route.EXTRACTIVE
+    data class Plan(val transcript: Step, val summary: Step)
+
+    fun plan(mode: ProcessingMode, hasApiKey: Boolean, network: Boolean): Plan {
+        val cloud = when {
+            !hasApiKey -> Step.NEED_KEY
+            !network -> Step.WAIT_NETWORK
+            else -> Step.GEMINI
+        }
+        return when (mode) {
+            ProcessingMode.OFFLINE -> Plan(Step.LOCAL, Step.LOCAL)
+            ProcessingMode.HYBRID -> Plan(Step.LOCAL, cloud)
+            ProcessingMode.ONLINE -> Plan(cloud, cloud)
         }
     }
 
-    /** Felhasználónak szóló, egysoros leírás a „Jelenleg:” sorhoz. */
-    fun describe(
-        preferGemini: Boolean,
-        privacyLock: Boolean,
-        hasApiKey: Boolean,
-        gemmaInstalled: Boolean
-    ): String {
-        val local = if (gemmaInstalled) "Whisper + Gemma 4 (helyben)"
-            else "Whisper + kivonat (nincs telepített Gemma-modell)"
-        return when {
-            privacyLock -> "Leirat és elemzés: $local – adatvédelmi zár"
-            preferGemini && !hasApiKey -> "Leirat és elemzés: $local – nincs Gemini API-kulcs"
-            preferGemini -> "Leirat és elemzés: Gemini (felhő); hálózat nélkül: $local"
-            gemmaInstalled -> "Leirat és elemzés: $local; a Gemini csak kérésre"
-            hasApiKey -> "Leirat és elemzés: Gemini (felhő), mert nincs telepített Gemma-modell; hálózat nélkül: kivonat"
-            else -> "Leirat és elemzés: $local"
-        }
+    /** Ami a választott mód használatához még hiányzik (üres = használatra kész). */
+    fun missing(
+        mode: ProcessingMode, hasApiKey: Boolean, whisperInstalled: Boolean, gemmaInstalled: Boolean, summary: Boolean
+    ): List<String> = buildList {
+        if (mode != ProcessingMode.ONLINE && !whisperInstalled) add("Whisper-modell")
+        if (mode == ProcessingMode.OFFLINE && summary && !gemmaInstalled) add("Gemma-modell")
+        if ((mode == ProcessingMode.ONLINE || (mode == ProcessingMode.HYBRID && summary)) && !hasApiKey) add("Gemini API-kulcs")
     }
 }

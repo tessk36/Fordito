@@ -5,7 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import hu.orajegyzet.data.AppSettings
 import hu.orajegyzet.data.GanttTaskEntity
-import hu.orajegyzet.data.Mode
+import hu.orajegyzet.data.ProcessingMode
 import hu.orajegyzet.data.ProjectEventEntity
 import org.json.JSONObject
 import java.time.LocalDate
@@ -55,22 +55,19 @@ interface NotePipeline {
 /** Eldönti, hogy az adott körülmények között melyik pipeline fusson. */
 object ModeSelector {
 
-    /**
-     * true = Gemini (online), false = helyi (Whisper + Gemma / kivonat).
-     * 1.1.3: a döntést az alap elemző + adatvédelmi zár + hálózat adja (EngineRouting);
-     * a régi „Mód” beállítás már nem számít.
-     */
-    fun choose(ctx: Context, s: AppSettings): Boolean /* true = online */ =
-        EngineRouting.decide(
-            preferGemini = s.preferGemini,
-            privacyLock = s.privacyLock,
-            hasApiKey = s.geminiApiKey.isNotBlank(),
-            gemmaInstalled = GemmaModel.file(ctx) != null,
-            network = !s.privacyLock && hasNetwork(ctx, s.wifiOnly)
-        ) == EngineRouting.Route.GEMINI
+    /** A mód, a kulcs és a hálózat szerinti terv. */
+    fun plan(
+        ctx: Context, s: AppSettings, forceLocal: Boolean = false, waited: Boolean = false
+    ): EngineRouting.Plan = EngineRouting.plan(
+        mode = if (forceLocal) ProcessingMode.OFFLINE else s.procMode,
+        hasApiKey = s.geminiApiKey.isNotBlank(),
+        // a hálózatra várt feladatot a rendszer a megfelelő kapcsolatnál indítja, ott elég, hogy van net
+        network = hasNetwork(ctx, s.wifiOnly && !waited)
+    )
 
-    /** Interaktív (felhasználó által indított) AI-hívásokhoz – ugyanaz a döntés. */
-    fun canUseGeminiNow(ctx: Context, s: AppSettings): Boolean = choose(ctx, s)
+    /** Interaktív (felhasználó által indított), szöveges AI-hívásokhoz: mehet-e most a Gemini. */
+    fun canUseGeminiNow(ctx: Context, s: AppSettings): Boolean =
+        plan(ctx, s).summary == EngineRouting.Step.GEMINI
 
     fun hasNetwork(ctx: Context, wifiOnly: Boolean): Boolean {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)

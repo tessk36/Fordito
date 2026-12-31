@@ -406,7 +406,18 @@ fun TodayScreen(
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("${n.subject} · ${n.docCode.ifBlank { fmt(n.startMin) }}", fontWeight = FontWeight.Medium)
-                                    ProcessingIndicator(Modifier.padding(top = 4.dp),
+                                    // 1.3: hálózatra vagy kulcsra váró felvétel – a felhasználó dönt, nincs csendes átváltás
+                                    if (n.status == NoteStatus.QUEUED && n.progress?.startsWith(ProcessingWorker.PAUSED) == true) {
+                                        Text(n.progress, fontSize = 13.sp)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(onClick = { ProcessingWorker.processPaused(ctx, n.id, local = true) }) {
+                                                Text("Feldolgozás helyben", maxLines = 1, fontSize = 12.sp)
+                                            }
+                                            TextButton(onClick = { ProcessingWorker.processPaused(ctx, n.id, local = false) }) {
+                                                Text("Próbáld újra", maxLines = 1, fontSize = 12.sp)
+                                            }
+                                        }
+                                    } else ProcessingIndicator(Modifier.padding(top = 4.dp),
                                         label = n.progress ?: if (n.status == NoteStatus.QUEUED) "Sorban áll…" else null)
                                 }
                             }
@@ -440,7 +451,7 @@ fun TodayScreen(
                                 Spacer(Modifier.height(4.dp))
                                 EngineBadge(n.summaryEngine)
                                 Spacer(Modifier.height(4.dp))
-                                Text(n.summary.take(140) + if (n.summary.length > 140) "…" else "",
+                                Text(n.summary.ifBlank { "(csak leirat)" }.take(140) + if (n.summary.length > 140) "…" else "",
                                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -465,11 +476,10 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
     var eTranscript by remember { mutableStateOf("") }
 
     var alertMessage by remember { mutableStateOf<String?>(null) }
-    var selectedCustomPrompt by remember { mutableStateOf<String?>(null) }
+    val jobs by hu.orajegyzet.work.StyleJobs.states.collectAsState()
+    val job = jobs[noteId]
     val savedSummaries by db.aiReportDao().byNote(noteId).collectAsState(initial = emptyList())
     var expandedSavedId by remember { mutableStateOf<Long?>(null) }
-    var customSummaryResult by remember { mutableStateOf<String?>(null) }
-    var isGeneratingCustomSummary by remember { mutableStateOf(false) }
 
     // Magyar felolvasó (beépített Android TTS, offline)
     val tts = remember {
@@ -485,7 +495,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
     fun fullText(): String = buildString {
         if (n.docCode.isNotBlank()) append("DOK. KÓD: ").append(n.docCode).append("\n")
         append(n.subject).append(" · ").append(n.dateIso).append("\n\n")
-        if (n.summary.isNotBlank()) append("ÖSSZEFOGLALÓ\n").append(n.summary).append("\n\n")
+        if (n.summary.isNotBlank()) append(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "KIVONAT (NEM AI)\n" else "ÖSSZEFOGLALÓ\n").append(n.summary).append("\n\n")
         if (n.structured.isNotBlank()) append("JEGYZET\n").append(n.structured).append("\n\n")
         if (n.keywords.isNotBlank()) append("KULCSFOGALMAK\n").append(n.keywords).append("\n\n")
         if (n.transcript.isNotBlank()) append("LEIRAT\n").append(n.transcript)
@@ -526,80 +536,8 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
     }
 
     fun requestCustomSummary(type: String) {
-        isGeneratingCustomSummary = true
-        selectedCustomPrompt = type
-        customSummaryResult = "Összefoglaló generálása ($type)..."
-
-        scope.launch(Dispatchers.IO) {
-            try {
-                val s = Settings.get(ctx)
-                val sourceText = n.transcript.ifBlank { n.summary }
-                // 1.1.1: minden típus saját, határozott szerkezetet kap (SummaryStyles),
-                // és ugyanezt kapja a Gemini és a Gemma is.
-                val promptInstruction = hu.orajegyzet.ai.SummaryStyles.instruction(
-                    hu.orajegyzet.ai.SummaryStyles.fromLabel(type))
-
-                val offline = OfflinePipeline(
-                    ctx,
-                    useGemma = s.useGemma,
-                    whisperThreads = s.whisperThreads,
-                    keepWarm = s.keepModelWarm,
-                    warmMinutes = s.warmMinutes,
-                    summaryBlockChars = s.summaryBlockChars,
-                    chunkSec = s.whisperChunkSec,
-                    overlapSec = s.whisperOverlapSec,
-                    onProgress = { p -> customSummaryResult = "$p …" }
-                )
-
-                // 1) Gemini, ha a mód engedi ÉS most tényleg van hálózat; hibánál Gemma.
-                var label = type
-                var warning: String? = null
-                var engine: String = hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE
-                val resultText: String = if (hu.orajegyzet.ai.ModeSelector.canUseGeminiNow(ctx, s)) {
-                    try {
-                        val r = GeminiPipeline(s.geminiApiKey, s.geminiModel)
-                            .generateFreeText(promptInstruction, sourceText)
-                        label = "$type · ☁ Gemini"
-                        engine = hu.orajegyzet.ai.SummaryEngine.GEMINI
-                        r
-                    } catch (e: Exception) {
-                        val st = if (s.useGemma) offline.gemmaStyle(promptInstruction, sourceText)
-                            else OfflinePipeline.StyleResult(Extractive.summarize(sourceText, 6),
-                                hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE, "A Gemma ki van kapcsolva.")
-                        warning = "A Gemini nem volt elérhető (${e.message}), offline készült." +
-                            (st.warning?.let { " $it" } ?: "")
-                        label = "$type · ${hu.orajegyzet.ai.SummaryEngine.label(st.engine)}"
-                        engine = st.engine
-                        st.text
-                    }
-                } else if (s.useGemma) {
-                    val st = offline.gemmaStyle(promptInstruction, sourceText)
-                    warning = st.warning
-                    label = "$type · ${hu.orajegyzet.ai.SummaryEngine.label(st.engine)}"
-                    engine = st.engine
-                    st.text
-                } else {
-                    warning = "A Gemma ki van kapcsolva, és most nincs Gemini (hálózat/kulcs/mód) – kivonat készült."
-                    label = "$type · Kivonat (nem AI)"
-                    Extractive.summarize(sourceText, 6)
-                }
-
-                selectedCustomPrompt = label
-                val echoed = OfflinePipeline.echoesPrompt(resultText, promptInstruction)
-                customSummaryResult = if (echoed)
-                    "Az összefoglaló nem sikerült, próbáld újra."
-                else resultText + (warning?.let { "\n\n_⚠️ ${it}_" } ?: "")
-                // 1.1.5: az AI-val (Gemini / Gemma) készült összefoglaló mentése a jegyzethez és a projekthez
-                if (!echoed && (engine == hu.orajegyzet.ai.SummaryEngine.GEMINI || engine == hu.orajegyzet.ai.SummaryEngine.GEMMA)) {
-                    hu.orajegyzet.ai.ReportArchive.save(ctx, type, "$type – ${n.subject} (${n.dateIso})", resultText,
-                        engine, warning, projectId = n.projectId, noteId = n.id)
-                }
-            } catch (e: Exception) {
-                customSummaryResult = "Hiba: ${e.message}"
-            } finally {
-                isGeneratingCustomSummary = false
-            }
-        }
+        // 1.3: háttérfeladat, így a képernyő elhagyásakor sem vész el
+        if (job?.running != true) hu.orajegyzet.work.StyleWorker.enqueue(ctx, n.id, type)
     }
 
     Scaffold(topBar = {
@@ -609,7 +547,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
             item {
                 Column {
                     Text("${n.subject} · ${n.dateIso} · ${fmt(n.startMin)}–${fmt(n.endMin)}" +
-                        (n.processedOnline?.let { if (it) " · online" else " · offline" } ?: ""),
+                        (n.processedOnline?.let { if (it) " · Geminivel" else " · offline" } ?: ""),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     if (n.summaryEngine != null) {
                         Spacer(Modifier.height(4.dp))
@@ -628,10 +566,15 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                                     scope.launch { db.noteDao().update(n.copy(status = NoteStatus.PROCESSING, error = "")) }
                                     ProcessingWorker.resummarize(ctx, n.id)
                                 }) { Text("Összefoglaló újra", maxLines = 1) }
+                                if (n.summaryWarning == ProcessingWorker.WAITING) {
+                                    OutlinedButton(onClick = { ProcessingWorker.resummarize(ctx, n.id, local = true) }) {
+                                        Text("Helyben (Gemma)", maxLines = 1)
+                                    }
+                                }
                                 if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.GEMMA && n.transcript.isNotBlank()) {
                                     OutlinedButton(onClick = {
-                                        selectedCustomPrompt = "Kivonat (nem AI)"
-                                        customSummaryResult = Extractive.summarize(n.transcript, 8)
+                                        hu.orajegyzet.work.StyleJobs.set(n.id, hu.orajegyzet.work.StyleJobs.State(
+                                            "Kivonat (nem AI)", Extractive.summarize(n.transcript, 8), false))
                                     }) { Text("Kivonat", maxLines = 1) }
                                 }
                             }
@@ -746,13 +689,16 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 }
             }
 
-            if (customSummaryResult != null) {
+            if (job != null) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                         Column(Modifier.padding(12.dp)) {
-                            Text("Generált Összefoglaló (${selectedCustomPrompt ?: ""}):", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Generált összefoglaló (${job.title}):", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Spacer(Modifier.height(4.dp))
-                            MarkdownText(customSummaryResult!!)
+                            if (job.running) {
+                                ProcessingIndicator(label = job.text)
+                                Text("Közben nyugodtan kiléphetsz, a háttérben is elkészül.", fontSize = 12.sp)
+                            } else MarkdownText(job.text)
                         }
                     }
                 }
@@ -826,7 +772,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                     item { ProcessingIndicator(label = n.progress) }
                 }
                 if (n.summary.isNotBlank()) {
-                    item { Text("Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
+                    item { Text(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "Kivonat a leiratból (nem AI)" else "Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
                     item { MarkdownText(n.summary) }
                 }
                 if (n.structured.isNotBlank()) {
