@@ -190,6 +190,7 @@ class GemmaSession private constructor(
         fun open(ctx: Context, file: File, timeoutMs: Long = 180_000L, preferGpu: Boolean = true): GemmaSession {
             val order = if (preferGpu) listOf("GPU", "CPU") else listOf("CPU")
             var lastError: Throwable? = null
+            val reasons = mutableListOf<String>()   // 1.2.1: a GPU hibája is látszik, nem csak a CPU-é
             for (backendName in order) {
                 val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "gemma").apply { isDaemon = true } }
                 val started = System.currentTimeMillis()
@@ -221,11 +222,12 @@ class GemmaSession private constructor(
                 } catch (e: ExecutionException) {
                     executor.shutdown()
                     lastError = e.cause ?: e
+                    reasons += "$backendName: ${lastError.message ?: lastError.javaClass.simpleName}"
                     Log.w("FuleloAI", "Gemma betöltés sikertelen ($backendName): ${lastError.message}")
                 }
             }
             throw RuntimeException("A Gemma-modell nem tölthető be: " +
-                (lastError?.message ?: lastError?.javaClass?.simpleName ?: "ismeretlen hiba"), lastError)
+                reasons.joinToString(" | ").ifBlank { "ismeretlen hiba" }, lastError)
         }
     }
 }

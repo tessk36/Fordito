@@ -15,8 +15,8 @@ android {
         applicationId = "hu.orajegyzet.teszt"   // 1.2 teszt: a régi app mellé települ, annak adataihoz nem nyúl
         minSdk = 31   // 1.1: a LiteRT-LM (Gemma 4) Android 12+ készüléket igényel
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.2.0"
+        versionCode = 17
+        versionName = "1.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.clear(); abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -145,8 +145,9 @@ dependencies {
     implementation(project(":whispercore"))
 
     // Offline LLM (Gemma 4) a LiteRT-LM motoron — modellfájl (.litertlm) külön, lásd README.
-    // Rögzített verzió: ugyanez fut a Google AI Edge Gallery 1.0.20-ban a Gemma 4 E2B-vel.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.11.0")
+    // Rögzített verzió: ugyanez fut a Google AI Edge Gallery 1.0.25-ben. A 2026. decemberben újraexportált
+    // Gemma 4 fájlokat a 0.11 nem tölti be („Weights section offset…”).
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     // Email (SMTP)
     implementation("com.sun.mail:android-mail:1.6.7")

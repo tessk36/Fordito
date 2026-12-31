@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.2.1 teszt (versionCode 17) – Az új Gemma 4 fájlok betöltése
+
+- **Hibajavítás:** LiteRT-LM 0.11.0 → 0.21.0. A Hugging Face-en decemberben kicserélt Gemma 4 fájlokat a régi motor „Weights section offset is only supported for GPU backend” hibával elutasította.
+- A Gemma letöltő linkjei rögzített modellváltozatra mutatnak.
+- Betöltési hibánál a GPU és a CPU hibája is látszik.
+
 ## 1.2.0 teszt (versionCode 16) – Rövid leirat is a Gemmához kerül, gyorsabb Whisper
 
 - Külön tesztapp (`hu.orajegyzet.teszt`, „AssiSten-s 1.2 teszt”): a régi mellé települ, a modelleket ebbe is importálni kell.
