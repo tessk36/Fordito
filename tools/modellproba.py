@@ -1,48 +1,69 @@
-"""Az app valódi utasításaival futtat egy Gemma-fájlt a LiteRT-LM motoron (processzor)."""
-import re, sys, time, textwrap
+"""Az app valódi utasításaival (és változataival) futtat egy Gemma-fájlt a LiteRT-LM motoron, és pontozza a tényeket."""
+import re, sys, time
 import litert_lm
 model, name = sys.argv[1:3]
 B = "app/src/main/java/hu/orajegyzet/ai/"
 join = lambda s: "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', s)).replace("\\n", "\n")
 st = open(B + "SummaryStyles.kt", encoding="utf-8").read()
-rules = join(re.search(r'const val RULES =(.*?)\n\n', st, re.S).group(1))
-default = textwrap.dedent(re.search(r'val DEFAULT: String = """\n(.*?)\n\s*"""', st, re.S).group(1)) + rules
+example = re.search(r'val EXAMPLE = """(.*?)"""', st, re.S).group(1)
+P0 = re.search(r'const val DEFAULT = """(.*?)"""', st, re.S).group(1).replace("$EXAMPLE", example)
+block = re.search(r'BLOCK_FACTS_PROMPT[^=]*=(.*?)\n\n', st, re.S).group(1)
+block = block.split('"""')[1].strip() if '"""' in block else join(block)
 system = join(re.search(r'const val SYSTEM_INSTRUCTION =(.*?)\n\n', open(B + "GemmaEngine.kt", encoding="utf-8").read(), re.S).group(1))
-probe = re.search(r'PROMPT = "(.*?)"', open(B + "GemmaCheck.kt", encoding="utf-8").read()).group(1)
-JEG4 = """A heti megbeszélésen három dolgot beszéltünk meg. A raktári program indulása január 22-ére csúszik, mert a győri hálózat még nem készült el. Kovács Anna január 19-ig megírja a felhasználói útutatót. Tóth Gábor jövő hétre bekér három árajánlatot két vonalkódolvasóra, de a vásárlásról még nem töltöttünk. Szabó Péter minden nap délután négykor jelentést küld a hálózat állapotáról. Eddig tart. Oké, köszönöm szépen. Remélem, hogy ez elég lesz a teszteléshez, így ez a 41 másod fel."""
-
-UJ = """Köszönöm, hogy eljöttetek, kezdjük. Az első téma az irodafelújítás. A festés eredetileg március 3-án kezdődött volna, de a festék késik, ezért március 10-én kezdünk. Kiss Júlia holnapig felhívja a festőt. A második a honlap. Az új honlap színeiről vitatkoztunk, de ma nem döntöttünk, a jövő héten visszatérünk rá. Varga Tamás péntekig feltölti a hiányzó képeket. Megállapodtunk, hogy a hirdetésre legfeljebb 150 ezer forintot költünk. Nagy Éva minden hétfőn elküldi a látogatottsági adatokat. Attól tartok, hogy a tárhely nem bírja majd a forgalmat. A következő megbeszélés március 12-én délelőtt tízkor lesz. Na, kapcsold ki a felvételt."""
-END = """
-Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, hibátlan magyar mondatokat írj. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
-STRUCT = """Készíts emlékeztetőt a megbeszélés leiratából, ezzel a szerkezettel:
-**Lényeg:** egy-két mondat, amely megnevezi az összes témát.
-**Feladatok:** minden sor egy ember és a vállalása, határidővel. Mindenki szerepeljen, aki vállalt valamit.
+P1 = """Készíts emlékeztetőt a megbeszélés leiratából, ezzel a szerkezettel:
+**Lényeg:** egy-két gördülékeny mondat: milyen témákról volt szó, és mi a legfontosabb eredmény.
+**Feladatok:** minden sor egy ember és a vállalása, határidővel. Mindenki szerepeljen, aki vállalt valamit. Ha a felelős vagy a határidő közben megváltozott, csak a végleges szerepeljen.
 **Döntések:** amiben megállapodtak, vagy ami megváltozott, az okával. A személyes feladatokat ide ne írd.
-**Kockázatok:** ami gondot vagy késést okozhat.
-**Nyitott kérdések:** amiről még nem döntöttek.
+**Kockázatok:** ami ezután gondot vagy késést okozhat. A döntéseket itt ne ismételd meg.
+**Nyitott kérdések:** amiről még nem döntöttek, teljes kérdő mondatban, a tárgyát megnevezve.
 **Következő megbeszélés:** csak akkor, ha elhangzott az időpontja.
-"""
-EX = """
-Példa. Ha a szöveg ez: „A kerti ünnepség esőnap miatt június 9-re került át. Pál Rita keddig megrendeli a sátrat. Bíró Ádám hetente locsol. A zenekarról még nem döntöttünk.”, akkor a válasz:
-**Lényeg:** A kerti ünnepség új időpontjáról, az előkészületekről és a zenekarról volt szó.
+
+Példa. Ha a szöveg ez: „A kerti ünnepség esőnap miatt június 9-re került át. Pál Rita keddig megrendeli a sátrat. Bíró Ádám hetente locsol. Félek, hogy kevés lesz a szék. Zenekart is hívnánk, de erről még nem döntöttünk.”, akkor a válasz:
+**Lényeg:** A kerti ünnepség az eső miatt június 9-re került át. Szó volt még az előkészületekről és a zenekarról.
 **Feladatok:**
 * Pál Rita: megrendeli a sátrat – keddig
 * Bíró Ádám: locsol – hetente
 **Döntések:**
-* Az ünnepség az eső miatt június 9-re került át.
+* Az ünnepség az eső miatt június 9-én lesz.
+**Kockázatok:**
+* Kevés lehet a szék.
 **Nyitott kérdések:**
-* Melyik zenekar játsszon az ünnepségen?
+* Hívjanak-e zenekart az ünnepségre?
 A példa adatait ne használd fel.
-"""
-V = {"A": STRUCT + END, "B": STRUCT + EX + END}
-t = time.time()
-with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=4000, enable_ynnpack=False) as e:
-    for v, ins in list(V.items())[1:]:
-        for title, txt in (("JEG4", JEG4), ("UJ", UJ)):
-            for run in range(1):
-                t = time.time()
-                with e.create_conversation(system_message=system, max_output_tokens=900,
-                        sampler_config=litert_lm.SamplerConfig(top_k=40, top_p=0.95, temperature=0.3, seed=run+7)) as c:
-                    r = c.send_message(ins + "\n\nSzöveg:\n" + txt)
-                text = "".join(p.get("text", "") for p in r["content"])
-                print(f"### {name} {v} {title} #{run+1} {time.time()-t:.1f} mp\n{text}\n", flush=True)
+
+Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, egyszerű, természetes magyar mondatokat írj, igével: „a festék késik”, ne „a festék késése okán”. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
+T = {}
+T["JEG4"] = ("""A... mondhatod. Rendben, várom. Mehet, mondjad a halandzsát vagy a szöveget. A heti megbeszélésen három dolgot beszéltünk meg. A raktári program indulása január 22-ére csúszik, mert a győri hálózat még nem készült el. Kovács Anna január 19-ig megírja a felhasználói útutatót. Tóth Gábor jövő hétre bekér három árajánlatot két vonalkódolvasóra, de a vásárlásról még nem döntöttünk. Szabó Péter minden nap délután négykor jelentést küld a hálózat állapotáról. Eddig tart. Oké, köszönöm szépen, remélem, hogy ez elég lesz a teszteléshez, így ez a 41 másod fel.""",
+ [r"Kovács Anna.*január 19", r"Tóth Gábor.*három árajánlat", r"Szabó Péter.*jelentés", r"január 22", r"győri", r"(?s)Nyitott.*(vonalkód|olvasó)"], [r"41", r"teszt"])
+T["HOSSZU"] = ("""Jó napot mindenkinek, köszönöm, hogy eljöttetek, akkor kezdjük is. Jelen van Molnár Katalin, Farkas Bence, Szűcs Dóra, Balogh Zoltán és jómagam, Lengyel István. Négy témánk van mára: a győri üzlet nyitása, a webáruház, a karácsonyi készlet maradéka és a munkaidő-beosztás.
+Kezdjük az üzlettel. A nyitást eredetileg február 2-ára terveztük. Farkas Bence, hogy állunk az engedéllyel? Hát, az engedély még nincs meg, a hivatal hiánypótlást kért, és szerintem két hét csúszás biztosan lesz. Jó, akkor állapodjunk meg abban, hogy a nyitás február 16-a, hétfő. Mindenkinek megfelel? Igen, rendben. Akkor ezt így elfogadtuk. Bence, a hiánypótlást mikorra adod be? Január 8-ig beadom. Rendben. A bútorokat ki rendeli meg? Azt eredetileg én vállaltam, de Dóra jobban ismeri a gyártót. Jó, akkor átveszem, mondta Dóra, január 12-ig megrendelem a polcokat és a pultot. Köszönöm, akkor a bútor Szűcs Dóráé. A keret erre 850 ezer forint, ennél többet nem költhetünk. Attól félek, hogy a gyártó januárban torlódik, tavaly is hat hetet vártunk a polcokra. Ez tényleg gond lehet, figyeljünk rá.
+Menjünk tovább a webáruházra. Balogh Zoltán, mi a helyzet? Az új fizetési modul elkészült, de a bank még nem adta ki az éles kulcsot. Amíg ez nincs meg, addig csak utánvéttel lehet fizetni. Mikorra várható? Azt mondták, a jövő héten, de biztosat nem ígértek. Zoltán, kérlek, szerdán hívd fel őket, és írd meg nekem, mit mondtak. Rendben, szerdán felhívom a bankot. Felmerült az is, hogy legyen-e ingyenes szállítás. Katalin szerint 15 ezer forint felett kellene, szerintem ez drága nekünk. Hosszan beszéltünk róla, de nem jutottunk dűlőre, úgyhogy ezt nyitva hagyjuk. Katalin, tudnál erről egy számítást készíteni? Igen, a következő megbeszélésre hozok egy kimutatást arról, mennyibe kerülne.
+A harmadik a karácsonyi készlet. Maradt 340 doboz díszünk. Azt javaslom, hogy tartsunk rá 40 százalékos kiárusítást január 5-től január 31-ig. Ezzel egyetértek. Én is. Jó, akkor ez a döntés, 40 százalék. A plakátot Dóra megcsinálja még ma. Igen, délutánra kész lesz. És ami január végén is megmarad, azt felajánljuk az óvodának? Ezt majd akkor meglátjuk, most ne döntsünk róla.
+Végül a beosztás. Januártól szombaton is nyitva leszünk, kilenctől egyig. Ebben már korábban megegyeztünk, csak megerősítem. Bence minden hónap huszadikáig elküldi a következő havi beosztást. Igen, ezt vállalom. Egy gond van, hogy Katalin februárban két hétig szabadságon lesz, és ha közben valaki megbetegszik, nem lesz elég emberünk a nyitásra. Igaz, erre gondolni kell. Én pedig, mármint Lengyel István, pénteken beszélek a diákszövetkezettel, hogy tudnak-e két embert adni.
+Van még valami? Nincs. Akkor a következő megbeszélés január 14-én, szerdán délelőtt tíz órakor lesz, ugyanitt. Köszönöm mindenkinek. Leállíthatod a felvételt.""",
+ [r"február 16", r"Farkas Bence.*hiánypótlás.*január 8|Farkas Bence.*január 8", r"Szűcs Dóra.*(polc|bútor).*január 12|Szűcs Dóra.*január 12", r"850", r"Balogh Zoltán.*bank.*szerd|Balogh Zoltán.*szerd", r"Molnár Katalin.*(számítás|kimutatás)", r"40 ?(százalék|%)", r"Dóra.*plakát", r"Bence.*beosztás", r"Lengyel István.*(diák|szövetkezet)", r"(?s)Nyitott.*szállítás", r"(?s)Nyitott.*óvod", r"(?s)Kockázat.*(gyártó|torlód|polc)", r"(?s)Kockázat.*(szabadság|ember|beteg)", r"január 14", r"szombat"],
+ [r"február 2[^0-9]", r"felvétel", r"István.*(polc|bútor)"])
+
+def split(text, n):
+    out, cur = [], ""
+    for s in re.split(r"(?<=[.!?])\s+", text):
+        if cur and len(cur) + len(s) > n: out.append(cur); cur = ""
+        cur += (" " if cur else "") + s
+    return out + [cur]
+SC = litert_lm.SamplerConfig
+S03 = dict(top_k=40, top_p=0.95, temperature=0.3); GR = dict(top_k=1, top_p=1.0, temperature=1.0)
+with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=8192, enable_ynnpack=False) as e:
+    def ask(prompt, s, think=False, n=1500):
+        kw = {"thinking_config": litert_lm.ThinkingConfig(True, 1500)} if think else {}
+        with e.create_conversation(system_message=system, max_output_tokens=n + (1600 if think else 0), sampler_config=SC(seed=3, **s), **kw) as c:
+            r = c.send_message(prompt); tok = getattr(c, "token_count", "?")
+        return "".join(p.get("text", "") for p in r["content"]).strip(), tok
+    runs = [("P0", P0, S03, 0, False), ("P1", P1, S03, 0, False), ("P1moho", P1, GR, 0, False), ("P1gondol", P1, S03, 0, True), ("P1blokk2000", P1, S03, 2000, False)]
+    for v, ins, s, bl, th in runs:
+        for title, (txt, good, bad) in T.items():
+            if bl and title != "HOSSZU": continue
+            t = time.time(); src = txt
+            if bl: src = "\n".join(ask(block + "\n\nRészlet:\n" + b, s)[0] for b in split(txt, bl))
+            out, tok = ask(ins + "\n\nSzöveg:\n" + src, s, th)
+            miss = [g for g in good if not re.search(g, out)]; wrong = [b for b in bad if re.search(b, out)]
+            print(f"### {name} {v} {title}: {len(good)-len(miss)}/{len(good)} tény, token {tok}, {time.time()-t:.0f} mp, hiányzik {miss}, hibás {wrong}\n{out}\n", flush=True)

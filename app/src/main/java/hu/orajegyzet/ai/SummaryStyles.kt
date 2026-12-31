@@ -34,19 +34,35 @@ object SummaryStyles {
             "a nyilvánvalóan félrehallott szót a mondat értelme szerint javítsd. " +
             "Magyarul válaszolj, bevezető és záró megjegyzés nélkül, pontosan a megadott szerkezetben."
 
-    /** A felvételek alapértelmezett összefoglalója (1.3). */
-    val DEFAULT: String = """
-        Tömör emlékeztetőt írj a leiratból, pontosan ezzel a szerkezettel:
-        **Lényeg:** 1–2 teljes mondat, amely néven nevezi a tárgyalt témákat és a legfontosabb eredményt.
-        **Döntések:** csak amiben a résztvevők megállapodtak, vagy ami megváltozott, dátummal és okkal. Ha valaki elvállalt valamit, az nem döntés, hanem feladat.
-        **Feladatok:** MINDEN vállalás felsorolva „név: feladat – határidő” formában. Menj végig a szövegben szereplő összes néven, senkit ne hagyj ki. Az ismétlődő teendő (például napi jelentés) is feladat.
-        **Kockázatok:** ami késést vagy gondot okozhat.
-        **Nyitott kérdések:** amiről szó volt, de nem döntöttek róla; írd le, pontosan miről.
-        **További adatok:** a következő megbeszélés időpontja, egyéb fontos létszám vagy összeg.
-        Ugyanaz a tétel csak egy részben szerepeljen.
-        A felvételről, a tesztelésről és a felolvasásról szóló mellékbeszélgetést hagyd ki.
-        Amelyik részhez a szövegben nincs adat, azt teljesen hagyd ki.
-    """.trimIndent() + RULES
+    /**
+     * A felvételek alapértelmezett összefoglalója. 1.3.2: mintapéldával, mert a kis E2B csak így sorolja fel
+     * megbízhatóan minden ember feladatát (valódi modellel mérve: tools/modellproba.py a modellproba ágon).
+     */
+    private const val EXAMPLE = """
+Példa. Ha a szöveg ez: „A kerti ünnepség esőnap miatt június 9-re került át. Pál Rita keddig megrendeli a sátrat. Bíró Ádám hetente locsol. A zenekarról még nem döntöttünk.”, akkor a válasz:
+**Lényeg:** A kerti ünnepség új időpontjáról, az előkészületekről és a zenekarról volt szó.
+**Feladatok:**
+* Pál Rita: megrendeli a sátrat – keddig
+* Bíró Ádám: locsol – hetente
+**Döntések:**
+* Az ünnepség az eső miatt június 9-re került át.
+**Nyitott kérdések:**
+* Melyik zenekar játsszon az ünnepségen?
+A példa adatait ne használd fel.
+"""
+
+    const val DEFAULT = """Készíts emlékeztetőt a megbeszélés leiratából, ezzel a szerkezettel:
+**Lényeg:** egy-két mondat, amely megnevezi az összes témát.
+**Feladatok:** minden sor egy ember és a vállalása, határidővel. Mindenki szerepeljen, aki vállalt valamit.
+**Döntések:** amiben megállapodtak, vagy ami megváltozott, az okával. A személyes feladatokat ide ne írd.
+**Kockázatok:** ami gondot vagy késést okozhat.
+**Nyitott kérdések:** amiről még nem döntöttek.
+**Következő megbeszélés:** csak akkor, ha elhangzott az időpontja.
+$EXAMPLE
+Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, hibátlan magyar mondatokat írj. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
+
+    /** Az utasítás a mintapélda nélkül: a példa nevei a válaszban kitaláltnak számítanak. */
+    fun withoutExample(instruction: String): String = instruction.replace(EXAMPLE, "\n")
 
     fun instruction(style: Style): String = when (style) {
         Style.EXECUTIVE -> """

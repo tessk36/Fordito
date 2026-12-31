@@ -10,7 +10,14 @@ object SummaryTidy {
     private val BULLET = Regex("^\\s*[*\\-•]\\s+(.*)$")
     private val PERSON = Regex("^(\\p{Lu}\\p{Ll}+ \\p{Lu}\\p{Ll}+)(?::|\\s)\\s*(.+)$")
     private val WORD = Regex("[\\p{L}\\p{Nd}]+")
-    private val EMPTY = setOf("nincs", "nincs adat", "nincs megadva", "nem hangzott el", "-", "–")
+    private val EMPTY = Regex("^(-|–|nincs( adat| nyitott kérdés| kockázat| döntés| feladat| időpont| meg(adva|határoz).*)?|nem( volt)? (el)?hangzott.*)$")
+    private val WHEN = Regex("\\d|hétfő|kedd|szerd|csütörtök|péntek|szombat|vasárnap|holnap|jövő|január|február|március|április|május|június|július|augusztus|szeptember|október|november|december")
+    private val MISHEARD = Regex("(\\p{L}+r[óő]l [^.!?]{0,30}\\bnem )töltött")
+
+    private fun isEmptyNote(s: String) = EMPTY.matches(s.trim(' ', '.').lowercase())
+
+    /** „valamiről nem töltöttünk” = „nem döntöttünk” (gyakori Whisper-félrehallás); a leirat maga nem változik. */
+    fun fixMishearings(text: String): String = MISHEARD.replace(text, "$1döntött")
 
     private class Section(val title: String, val inline: String, val lines: MutableList<String>)
 
@@ -34,7 +41,7 @@ object SummaryTidy {
         var tasks = sections.firstOrNull { it.title.equals("Feladatok", true) }
         val iterator = decisions.lines.iterator()
         while (iterator.hasNext()) {
-            val body = BULLET.find(iterator.next())?.groupValues?.get(1) ?: continue
+            val body = iterator.next().let { BULLET.find(it)?.groupValues?.get(1) ?: it.trim() }
             val m = PERSON.find(body) ?: continue
             if (tasks == null) {
                 tasks = Section("Feladatok", "", mutableListOf())
@@ -46,8 +53,10 @@ object SummaryTidy {
         }
         val out = pre.toMutableList()
         for (s in sections) {
-            s.lines.removeAll { l -> (BULLET.find(l)?.groupValues?.get(1) ?: l).trim(' ', '.').lowercase() in EMPTY }
-            val inline = s.inline.takeUnless { it.trim(' ', '.').lowercase() in EMPTY }.orEmpty()
+            val next = s.title.startsWith("Következő megbeszélés", true)
+            val junk = { t: String -> isEmptyNote(t) || (next && WHEN.find(t.lowercase()) == null) }
+            s.lines.removeAll { l -> junk(BULLET.find(l)?.groupValues?.get(1) ?: l) }
+            val inline = s.inline.takeUnless { junk(it) }.orEmpty()
             if (inline.isBlank() && s.lines.isEmpty()) continue
             out += "**${s.title}:**" + (if (inline.isNotBlank()) " $inline" else "")
             out += s.lines

@@ -82,7 +82,9 @@ object ModelInfo {
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin?download=true"),
         Download("Gemma 4 E2B", "2,59 GB · gyorsabb, kisebb memóriaigény",
             "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/6e5c4f1e395deb959c494953478fa5cec4b8008f/gemma-4-E2B-it.litertlm?download=true"),
-        Download("Gemma 4 E4B", "3,66 GB · jobb szöveg, 12 GB RAM ajánlott",
+        Download("Gemma 4 E4B (új, december)", "3,49 GB · jobb szöveg, 12 GB RAM ajánlott",
+            "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e/gemma-4-E4B-it.litertlm?download=true"),
+        Download("Gemma 4 E4B (régi, május)", "3,66 GB · ezt használja az AI Edge Gallery",
             "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/28299f30ee4d43294517a4ac93abd6163412f07f/gemma-4-E4B-it.litertlm?download=true")
     )
 }

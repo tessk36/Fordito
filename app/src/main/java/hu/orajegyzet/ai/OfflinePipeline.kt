@@ -93,7 +93,7 @@ class OfflinePipeline(
         }
 
         // 1.3: kötött szerkezet (döntések, feladatok, kockázatok…), mert ebben megmaradnak a nevek és a dátumok
-        val style = gemmaStyle(SummaryStyles.DEFAULT, clean)
+        val style = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(clean))
         val text = if (style.engine == SummaryEngine.GEMMA) SummaryTidy.tidy(style.text) else style.text
         return NoteResult(transcript, text, notes, keywords, engine = style.engine, warning = style.warning)
     }
@@ -112,7 +112,7 @@ class OfflinePipeline(
             ?: return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "Nincs telepítve Gemma-modell (Beállítások → Modellek), kivonat készült.")
         val result = gemmaMutex.withLock { gemmaSummarize(instruction, clean, gemmaFile, styled = true) }
-        if (result.engine == SummaryEngine.GEMMA && echoesPrompt(result.text, instruction)) {
+        if (result.engine == SummaryEngine.GEMMA && echoesPrompt(result.text, SummaryStyles.withoutExample(instruction))) {
             return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "A Gemma a kérést ismételte vissza, kivonat készült. Próbáld újra.")
         }
@@ -183,7 +183,7 @@ class OfflinePipeline(
                 return fallback("A Gemma válasza üres vagy túl rövid volt. Kivonat látható.")
             // 1.1.2: a kért szerkezet szavai (pl. „Határozatok", „Felelős") nem számítanak kitaláltnak;
             // a Gemma szövege csak nagyon alacsony egyezésnél vész el, különben figyelmeztetéssel marad.
-            val check = checkCoherence(processed, clean, allowedText = instruction)
+            val check = checkCoherence(processed, clean, allowedText = SummaryStyles.withoutExample(instruction))
             Log.i("FuleloAI", "summary coherence=${check.percent}% names=${check.unknownNames} numbers=${check.unknownNumbers}")
             if (check.verdict == CoherenceVerdict.REJECT) {
                 return fallback("A Gemma válasza alig kapcsolódott a leirathoz (egyezés: ${check.percent}%), ezért elvetettem. Kivonat látható.")
