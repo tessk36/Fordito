@@ -1,5 +1,9 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.6 teszt (versionCode 35) – Szokatlan szavak
+
+- **Létező, de oda nem illő szavak:** az app a megbeszélések szókincséből (kb. 770 szótő, 12 szakterület) keres hasonló szót, és a Gemma a mondat alapján választ („erőkészületekről” → „előkészületekről”). Az eredeti szó megmarad, a javaslat zárójelben áll mögötte.
+
 ## 1.4.5 teszt (versionCode 34) – Nyitómondat
 
 - A félrehallott nyitószó („Kézni a heti megbeszélést”) már a leiratban „Kezdjük” lesz, de csak mondat elején, megbeszélés, értekezlet, egyeztetés, tárgyalás vagy ülés előtt.

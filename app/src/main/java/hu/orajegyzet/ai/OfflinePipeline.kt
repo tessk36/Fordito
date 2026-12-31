@@ -239,10 +239,21 @@ class OfflinePipeline(
     /** A leirat szótáron kívüli szavaihoz mondatonként javaslatot kér; csak létező, betűre hasonló szó marad meg. */
     private suspend fun suggestWords(session: GemmaSession, text: String, deadline: Long): Map<String, String> {
         val glossary = hu.orajegyzet.data.Settings.get(ctx).whisperGlossary
-        val words = SpellChecker.unknownWords(ctx, text, glossary).take(12)
-        if (words.isEmpty()) return emptyMap()
-        val names = (SpellFix.names(text) + glossary.split(',').map { it.trim() }.filter { it.isNotBlank() }).distinct().take(25)
         val out = linkedMapOf<String, String>()
+        // 1.4.6: létező, de szokatlan szó: a Gemma csak választ a szó és a hasonló, odaillő jelölt között
+        for ((w, candidates) in SpellChecker.rareWords(ctx, text, glossary).entries.take(12)) {
+            if (System.currentTimeMillis() > deadline - TOTAL_SUMMARY_MS / 2) break
+            val sentence = SpellWords.sentenceOf(text, w)
+            if (sentence.isBlank()) continue
+            onProgress?.invoke("Leirat: szokatlan szavak")
+            for (c in candidates) {
+                val pick = session.generate(RareWords.prompt(w, sentence, c), 60_000L, maxOutputTokens = 5)
+                if (pick.firstOrNull { it.isDigit() } == '2') { out[w] = c; break }
+            }
+        }
+        val words = SpellChecker.unknownWords(ctx, text, glossary).filter { it !in out }.take(12)
+        if (words.isEmpty()) return out
+        val names = (SpellFix.names(text) + glossary.split(',').map { it.trim() }.filter { it.isNotBlank() }).distinct().take(25)
         for ((i, w) in words.withIndex()) {
             if (System.currentTimeMillis() > deadline - TOTAL_SUMMARY_MS / 2) break
             val sentence = SpellWords.sentenceOf(text, w)

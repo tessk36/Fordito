@@ -54,6 +54,23 @@ object SpellChecker {
             .filter { (it.lowercase() in SpellWords.SUSPICIOUS || !SpellNative.check(handle, it.toByteArray())) && !SpellWords.inGlossary(it, own) }
     }
 
+    private var rare: RareWords? = null
+
+    /** Létező, de megbeszélésen szokatlan szavak és a hozzájuk hasonló, odaillő jelöltek (1.4.6). */
+    @Synchronized
+    fun rareWords(ctx: Context, text: String, glossary: String): Map<String, List<String>> {
+        if (text.isBlank() || !ready(ctx)) return emptyMap()
+        val r = rare ?: runCatching {
+            val read = { n: String -> ctx.assets.open("spell/$n").bufferedReader().use { it.readText() } }
+            RareWords(read("gyakori.txt").lines(), RareWords.vocabulary(read("megbeszeles.txt"))) { SpellNative.check(handle, it.toByteArray()) }
+        }.onFailure { Log.w("FuleloAI", "szókincs: ${it.message}") }.getOrNull()?.also { rare = it } ?: return emptyMap()
+        val own = SpellWords.glossaryWords(glossary)
+        val names = SpellFix.names(text).flatMap { it.split(' ') }.toSet()
+        return SpellWords.ranges(text).map { text.substring(it) }.distinct()
+            .filter { it !in names && !SpellWords.inGlossary(it, own) }
+            .associateWith { r.candidates(it) }.filterValues { it.isNotEmpty() }
+    }
+
     @Synchronized
     fun suggestions(ctx: Context, word: String): List<String> =
         if (!ready(ctx)) emptyList()

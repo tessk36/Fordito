@@ -500,11 +500,13 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
 
     // 1.3.5: a szótárban nem szereplő szavak kiemelése
     val glossary = Settings.flow(ctx).collectAsState(initial = null).value?.whisperGlossary
-    val suspects by produceState(emptyList<String>(), n.summary, n.transcript, glossary) {
+    val unknown by produceState(emptyList<String>(), n.summary, n.transcript, glossary) {
         value = if (glossary == null) emptyList() else kotlinx.coroutines.withContext(Dispatchers.Default) {
             hu.orajegyzet.ai.SpellChecker.unknownWords(ctx, n.summary + "\n" + n.transcript, glossary)
         }
     }
+    // 1.4.6: a létező, de szokatlan szó is koppintható, ha javaslat áll mögötte
+    val suspects = remember(unknown, n.transcript) { (hu.orajegyzet.ai.SpellFix.notes(n.transcript).keys + unknown).toList() }
     val marked = remember(suspects) { suspects.toSet() }
     var pickedWord by remember { mutableStateOf<String?>(null) }
 
