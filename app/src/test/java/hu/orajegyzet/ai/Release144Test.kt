@@ -35,6 +35,14 @@ class Release144Test {
         }, { true }))
     }
 
+    @Test fun actionTableHasOneTruckRow() = runBlocking {
+        val t = SummaryTidy.actionTable(CrossCheck.run(summary, source, { _, _ -> null }, { true }))
+        assertTrue(t, "| 1 | megrendeli a teherautót | Fekete Ádám | január 20-áig |" in t)
+        assertEquals(t, 1, Regex("teherautó").findAll(t).count())
+        assertEquals(t, 6, t.lines().size)
+        assertEquals("A szövegben nem hangzott el teendő.", SummaryTidy.actionTable("**Lényeg:** semmi."))
+    }
+
     @Test fun indirectHandoverIsConfirmedByModel() = runBlocking {
         val src = "Jelen van Lengyel István és Szűcs Dóra. A polcokat Lengyel István rendeli meg. Dóra jobban ismeri a gyártót. Jó, akkor átveszem, mondta Dóra."
         val out = CrossCheck.run("**Feladatok:**\n* Lengyel István: megrendeli a polcokat", src, { p, _ ->

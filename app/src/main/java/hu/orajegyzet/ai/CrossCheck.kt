@@ -17,10 +17,11 @@ object CrossCheck {
         val digit = { s: String? -> s?.firstOrNull { it.isDigit() } }
 
         // 1. Kimondott átadás („ezt átveszi tőle X”): ehhez nem kell modell
+        val settled = mutableSetOf<String>()
         for (h in SummaryTidy.statedHandovers(source, names)) {
             val t = SummaryTidy.taskHandedOver(out, h)
             log("Kimondott átadás: „${h.sentence}” → ${h.owner}; feladat: ${t?.line ?: "nincs ilyen sor"}")
-            if (t != null) out = SummaryTidy.reassign(out, t, h.owner)
+            if (t != null) { out = SummaryTidy.reassign(out, t, h.owner); settled += h.sentence }
         }
         // 2. Ugyanaz a feladat két embernél
         for (d in SummaryTidy.duplicateTasks(out).take(4)) {
@@ -33,7 +34,7 @@ object CrossCheck {
             }
         }
         // 3. Körülírt átadás: a modell ismeri fel, és külön kérdés erősíti meg
-        for ((sentence, context) in SummaryTidy.handovers(source).take(4)) {
+        for ((sentence, context) in SummaryTidy.handovers(source).filter { it.first !in settled }.take(4)) {
             val answer = ask(SummaryStyles.handoverPrompt(sentence, context), 60)
             val owner = answer?.let { SummaryTidy.newOwner(it, names) }
             log("Átadás? „$sentence” → $answer → ${owner ?: "nincs új felelős"}")

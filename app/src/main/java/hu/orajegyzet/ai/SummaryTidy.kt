@@ -53,6 +53,16 @@ object SummaryTidy {
             ?.let { Task(l, it.groupValues[1], it.groupValues[2].substringBefore(" – ")) }
     }
 
+    /** Teendő-táblázat az ellenőrzött feladatokból (1.4.4): csak az kerül bele, aminek van felelőse. */
+    fun actionTable(text: String): String {
+        val rows = tasks(text)
+        if (rows.isEmpty()) return "A szövegben nem hangzott el teendő."
+        return "| # | Feladat | Felelős | Határidő |\n|---|---|---|---|\n" + rows.mapIndexed { i, t ->
+            val due = t.line.substringAfterLast(" – ", "").trim().trimEnd('.').ifBlank { "nincs megadva" }
+            "| ${i + 1} | ${t.task.trim().trimEnd('.').replace("|", "/")} | ${t.person} | $due |"
+        }.joinToString("\n")
+    }
+
     private val HANDOVER = Regex("átves|átváll|átad|helyett", RegexOption.IGNORE_CASE)
 
     /** Mondatok, amelyekben egy munka másik emberhez kerülhet, a szövegkörnyezetükkel (1.4.2). */

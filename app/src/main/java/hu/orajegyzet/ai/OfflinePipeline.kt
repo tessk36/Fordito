@@ -102,6 +102,12 @@ class OfflinePipeline(
     /** Stílusgomb / blokkos összefoglaló eredménye. */
     data class StyleResult(val text: String, val engine: String, val warning: String? = null)
 
+    /** Teendők Gemmával: ugyanaz az ellenőrzött feladatlista, mint az összefoglalóban, táblázatban (1.4.4). */
+    suspend fun gemmaActions(transcript: String): StyleResult {
+        val r = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(transcript.trim()), fixWords = true)
+        return if (r.engine == SummaryEngine.GEMMA) r.copy(text = SummaryTidy.actionTable(SummaryTidy.tidy(r.text))) else r
+    }
+
     /** Stílusgombok offline összefoglalója (hosszú leiratnál blokkonként, map-reduce). */
     suspend fun gemmaStyle(instruction: String, transcript: String, fixWords: Boolean = false): StyleResult {
         val clean = SpellFix.resolved(transcript.trim())

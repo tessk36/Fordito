@@ -95,9 +95,12 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     if (gemini) geminiSummary(settings, note.transcript, note.subject, dateLabel, note.lessonId != null)
                     else pipeline.resummarize(note.transcript, note.subject, dateLabel, note.lessonId != null)
                 }
-                dao.update(note.copy(status = NoteStatus.DONE, summary = r.summary,
+                // 1.4.4: a feldolgozás közben kézzel javított leiratot a kész eredmény nem írhatja felül
+                val now = dao.byId(noteId) ?: note
+                dao.update(now.copy(status = NoteStatus.DONE, summary = r.summary,
                     // 1.3.9: a gyanús szavak mögé zárójelben javaslat kerülhet
-                    transcript = if (r.engine == SummaryEngine.GEMMA && r.transcript.isNotBlank()) r.transcript else note.transcript,
+                    transcript = if (now.transcript == note.transcript && r.engine == SummaryEngine.GEMMA && r.transcript.isNotBlank())
+                        r.transcript else now.transcript,
                     structured = r.structured, keywords = r.keywords.joinToString(", "), error = "",
                     summaryEngine = r.engine ?: if (gemini) SummaryEngine.GEMINI else null,
                     processedOnline = if (gemini) true else note.processedOnline,
@@ -107,7 +110,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 Result.success()
             } catch (e: TimeoutCancellationException) {
                 // 1.4.4: a régi figyelmeztetés ne maradjon ott a valódi ok helyett
-                dao.update(note.copy(status = NoteStatus.DONE, progress = null, error = "",
+                dao.update((dao.byId(noteId) ?: note).copy(status = NoteStatus.DONE, progress = null, error = "",
                     summaryWarning = "Az új összefoglaló túl sokáig tartott, az előző látható. Próbáld újra."))
                 Result.failure()
             } catch (e: CancellationException) {
@@ -117,7 +120,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     dao.update(note.copy(status = NoteStatus.DONE, progress = null, summaryWarning = WAITING))
                     return Result.retry()
                 }
-                dao.update(note.copy(status = NoteStatus.DONE, progress = null, error = "",
+                dao.update((dao.byId(noteId) ?: note).copy(status = NoteStatus.DONE, progress = null, error = "",
                     summaryWarning = "Az új összefoglaló nem készült el (${if (gemini) "Gemini" else "Gemma"}: ${e.message}). Az előző látható, próbáld újra."))
                 Result.failure()
             }

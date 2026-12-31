@@ -55,8 +55,9 @@ class StyleWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val note = Db.get(ctx).noteDao().byId(noteId) ?: return Result.failure()
         try {
             val s = Settings.get(ctx)
-            val source = note.transcript.ifBlank { note.summary }
-            val instruction = SummaryStyles.instruction(SummaryStyles.fromLabel(type))
+            val source = hu.orajegyzet.ai.SpellFix.resolved(note.transcript).ifBlank { note.summary }
+            val style = SummaryStyles.fromLabel(type)
+            val instruction = SummaryStyles.instruction(style)
             val plan = ModeSelector.plan(ctx, s)
 
             var warning: String? = null
@@ -79,7 +80,7 @@ class StyleWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             if (text == null) {
                 val st = OfflinePipeline(ctx, useGemma = s.useGemma, summaryBlockChars = s.summaryBlockChars,
                     onProgress = { p -> StyleJobs.set(noteId, StyleJobs.State(type, "$p …", true)) }
-                ).gemmaStyle(instruction, source)
+                ).let { if (style == SummaryStyles.Style.ACTIONS) it.gemmaActions(source) else it.gemmaStyle(instruction, source) }
                 text = st.text
                 engine = st.engine
                 warning = listOfNotNull(warning, st.warning).joinToString(" ").ifBlank { null }
