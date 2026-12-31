@@ -1,6 +1,7 @@
 package hu.orajegyzet.ui
 
 import hu.orajegyzet.ai.GemmaMode
+import hu.orajegyzet.ai.ModelChecksum
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -119,7 +120,14 @@ object ModelImporter {
             GemmaModel.setMode(ctx, p.mode)
             return GemmaTestResult(p.answer, p.loadSeconds, p.answerSeconds, p.backend)
         } catch (t: Throwable) {
-            throw IllegalStateException("Ez a Gemma nem használható ezen a telefonon. ${t.message ?: t.javaClass.simpleName}", t)
+            onStep("A modellfájl ellenőrzése…")
+            val state = runCatching {
+                ModelChecksum.verify(f.length(), f.inputStream().use { ModelChecksum.copy(it, null) })
+            }.getOrDefault(ModelChecksum.Result.UNKNOWN)
+            if (state == ModelChecksum.Result.DAMAGED) throw IllegalStateException(
+                "A telepített Gemma-fájl SÉRÜLT, ezért ír halandzsát. Töltsd le újra, és importáld.", t)
+            throw IllegalStateException("Ez a Gemma nem használható ezen a telefonon." +
+                (if (state == ModelChecksum.Result.INTACT) " A fájl ép." else "") + " ${t.message ?: t.javaClass.simpleName}", t)
         }
     }
 
@@ -188,10 +196,16 @@ object ModelImporter {
         val tmp = File(modelsDir(ctx), "${GemmaModel.MODEL_NAME}.part")
         tmp.delete()
 
-        try {
+        var lastPercent = -1
+        val sha = try {
             ctx.contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "Nem olvasható a kiválasztott fájl." }
-                tmp.outputStream().use { out -> input.copyTo(out, 1 shl 20) }
+                tmp.outputStream().use { out ->
+                    ModelChecksum.copy(input, out) { done ->
+                        val percent = if (declaredSize > 0) (done * 100 / declaredSize).toInt() else 0
+                        if (percent != lastPercent) { lastPercent = percent; onStep("Gemma másolása és ellenőrzése: $percent%") }
+                    }
+                }
             }
         } catch (t: Throwable) {
             tmp.delete()
@@ -206,6 +220,13 @@ object ModelImporter {
         if (declaredSize > 0 && tmp.length() != declaredSize) {
             tmp.delete()
             error("A fájl csak részben másolódott át (${tmp.length()} / $declaredSize bájt). Próbáld újra.")
+        }
+
+        val checksum = ModelChecksum.verify(tmp.length(), sha)
+        if (checksum == ModelChecksum.Result.DAMAGED) {
+            tmp.delete()
+            error("A letöltött fájl SÉRÜLT: a mérete jó, de a tartalma nem egyezik a Google eredetijével. " +
+                "Töröld a Letöltések mappából, és töltsd le újra, lehetőleg stabil Wi-Fi-n.")
         }
 
         // 1.2.2: a próba a régi modell mellett fut; a régi csak sikeres próba után törlődik.
@@ -225,7 +246,7 @@ object ModelImporter {
         val probe = try {
             probe(ctx, candidate, GemmaMode.FAST, onStep)
         } catch (t: Throwable) {
-            val reason = "Ok: ${t.message ?: t.javaClass.simpleName}"
+            val reason = (if (checksum == ModelChecksum.Result.INTACT) "A fájl ép. " else "") + "Ok: ${t.message ?: t.javaClass.simpleName}"
             if (hadModel) {
                 candidate.delete()
                 throw IllegalStateException("Az új modell nem ment át a próbán, ezért a korábbi Gemma maradt használatban. " +

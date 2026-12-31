@@ -313,7 +313,7 @@ class ModelInfoTest {
     }
 
     @Test fun downloadsAreDirectHttpsLinks() {
-        assertEquals(5, ModelInfo.DOWNLOADS.size)
+        assertEquals(6, ModelInfo.DOWNLOADS.size)
         assertTrue(ModelInfo.DOWNLOADS.all { it.url.startsWith("https://huggingface.co/") && "/resolve/" in it.url })
         assertTrue(ModelInfo.DOWNLOADS.any { it.url.contains("gemma-4-E4B-it.litertlm") })
         assertTrue(ModelInfo.DOWNLOADS.any { it.url.contains("ggml-large-v3-turbo-q5_0.bin") })

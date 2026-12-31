@@ -1,5 +1,10 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.3 teszt (versionCode 22) – Sérült modellfájl felismerése
+
+- Importáláskor és sikertelen modelltesztnél az app összeveti a Gemma-fájlt a Google eredetijének SHA-256 ujjlenyomatával, és kimondja, ha sérült.
+- Importáláskor százalékos haladás; a letöltések között az új (decemberi) E4B is szerepel.
+
 ## 1.3.2 teszt (versionCode 21) – Valódi modellel kimért összefoglaló
 
 - Az összefoglaló utasítása mintapéldát kapott: a próbákon az E2B és az új E4B is minden ember feladatát felsorolta.
