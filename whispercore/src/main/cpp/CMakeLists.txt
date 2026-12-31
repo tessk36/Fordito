@@ -54,3 +54,9 @@ target_include_directories(whisper-jni PRIVATE
 target_compile_definitions(whisper INTERFACE GGML_USE_CPU)
 # An alternative or addition if ggml is a distinct target from whisper_core's perspective:
 # target_compile_definitions(ggml INTERFACE GGML_USE_CPU)
+
+# 1.3.5: magyar helyesírás-ellenőrző (Hunspell 1.7.2, MPL/LGPL)
+file(GLOB HUNSPELL_SRC ${CMAKE_CURRENT_SOURCE_DIR}/hunspell/*.cxx)
+add_library(spell-jni SHARED spell_jni.cpp ${HUNSPELL_SRC})
+target_compile_definitions(spell-jni PRIVATE HUNSPELL_STATIC)
+target_include_directories(spell-jni PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hunspell)

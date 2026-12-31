@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.5 teszt (versionCode 24) – Nem létező szavak kiemelése
+
+- Offline magyar helyesírás-ellenőrző (Hunspell 1.7.2 és a Magyar Ispell 1.9 szótár, MPL/LGPL).
+- A Gemma a saját, nem létező szavait tartalmazó sort egyszer újraírja; a nevek és a számok nem változhatnak.
+- Ami így is marad, az összefoglalóban és a leiratban borostyán háttérrel, dőlten, aláhúzva látszik. A jegyzet tetején a szavak listája: koppintásra javítható, vagy megjegyezhető a saját szótárba.
+
 ## 1.3.4 teszt (versionCode 23) – Finomított Gemma-utasítás, hosszabb szöveg egyben
 
 - Új összefoglaló-utasítás, valódi E4B-vel mérve: a megváltozott határidőből és felelősből a végleges kerül be, a nyitott kérdés megnevezi a tárgyát, a kockázat nem ismétli a döntést.

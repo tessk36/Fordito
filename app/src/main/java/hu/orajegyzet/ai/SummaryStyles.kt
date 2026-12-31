@@ -63,6 +63,17 @@ A példa adatait ne használd fel.
 $EXAMPLE
 Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat és összegeket pontosan. Rövid, egyszerű, természetes magyar mondatokat írj, igével: „a festék késik”, ne „a festék késése okán”. A félrehallott szót az értelme szerint javítsd, a felvételről és a tesztelésről szóló beszélgetést hagyd ki. Ha egy részhez nincs adat, hagyd ki a részt. Ne írj bevezetőt."""
 
+    fun rewritePrompt(line: String, bad: List<String>, source: String): String {
+        // csak a sorhoz tartozó mondatok kellenek, különben a modell új tényeket venne át
+        val stems = Regex("[\\p{L}\\p{Nd}]{4,}").findAll(line.lowercase()).map { it.value.take(5) }.toSet()
+        val context = source.split(Regex("(?<=[.!?])\\s+")).map { s ->
+            s to Regex("[\\p{L}\\p{Nd}]{4,}").findAll(s.lowercase()).count { it.value.take(5) in stems }
+        }.filter { it.second > 0 }.sortedByDescending { it.second }.take(3).joinToString(" ") { it.first }
+        return "Ebben a sorban hibás szó van: ${bad.joinToString(", ") { "„$it”" }}. Írd le újra a sort helyes, egyszerű " +
+            "magyarsággal. A jelentés, a nevek, a számok, a dátumok és a sor eleji jelölés maradjon. Csak az új sort írd le." +
+            "\n\nEredeti szöveg: $context\n\nJavítandó sor: $line"
+    }
+
     /** Az utasítás a mintapélda nélkül: a példa nevei a válaszban kitaláltnak számítanak. */
     fun withoutExample(instruction: String): String = instruction.replace(EXAMPLE, "\n")
 

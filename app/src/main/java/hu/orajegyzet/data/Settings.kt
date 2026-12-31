@@ -216,6 +216,15 @@ object Settings {
         ctx.ds.edit { p -> p[GEMMA_MODEL_NAME] = name }
     }
 
+    /** Elfogadott név vagy szakszó a saját szótárba; a Whisper is megkapja súgásként. */
+    suspend fun addGlossaryWord(ctx: Context, word: String) {
+        ctx.ds.edit { p ->
+            val old = p[WHISPER_GLOSSARY].orEmpty().trim().trimEnd(',')
+            if (old.split(',').none { it.trim().equals(word, ignoreCase = true) })
+                p[WHISPER_GLOSSARY] = if (old.isBlank()) word else "$old, $word"
+        }
+    }
+
     /** A lekért Gemini-modellek listája (a többi beállításhoz nem nyúl). */
     suspend fun setGeminiModelsCache(ctx: Context, value: String) {
         ctx.ds.edit { p -> p[GEMINI_MODELS_CACHE] = value }

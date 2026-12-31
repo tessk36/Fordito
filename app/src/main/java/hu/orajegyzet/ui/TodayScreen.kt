@@ -481,6 +481,16 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
     val savedSummaries by db.aiReportDao().byNote(noteId).collectAsState(initial = emptyList())
     var expandedSavedId by remember { mutableStateOf<Long?>(null) }
 
+    // 1.3.5: a szótárban nem szereplő szavak kiemelése
+    val glossary = Settings.flow(ctx).collectAsState(initial = null).value?.whisperGlossary
+    val suspects by produceState(emptyList<String>(), n.summary, n.transcript, glossary) {
+        value = if (glossary == null) emptyList() else kotlinx.coroutines.withContext(Dispatchers.Default) {
+            hu.orajegyzet.ai.SpellChecker.unknownWords(ctx, n.summary + "\n" + n.transcript, glossary)
+        }
+    }
+    val marked = remember(suspects) { suspects.toSet() }
+    var pickedWord by remember { mutableStateOf<String?>(null) }
+
     // Magyar felolvasó (beépített Android TTS, offline)
     val tts = remember {
         val holder = arrayOfNulls<TextToSpeech>(1)
@@ -771,9 +781,10 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 if (n.status == NoteStatus.PROCESSING || n.status == NoteStatus.QUEUED) {
                     item { ProcessingIndicator(label = n.progress) }
                 }
+                if (suspects.isNotEmpty()) item { SuspectWordsCard(suspects) { pickedWord = it } }
                 if (n.summary.isNotBlank()) {
                     item { Text(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "Kivonat a leiratból (nem AI)" else "Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
-                    item { MarkdownText(n.summary) }
+                    item { MarkdownText(n.summary, marked = marked) }
                 }
                 if (n.summaryEngine != hu.orajegyzet.ai.SummaryEngine.GEMMA && n.structured.isNotBlank()) {
                     item { Text("Jegyzet", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
@@ -785,7 +796,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 }
                 if (n.transcript.isNotBlank()) {
                     item { Text("Teljes leirat", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
-                    item { Text(n.transcript, fontSize = 13.sp,
+                    item { Text(markWords(androidx.compose.ui.text.AnnotatedString(n.transcript), marked), fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 if (n.error.isNotBlank()) {
@@ -793,6 +804,25 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    pickedWord?.let { w ->
+        SuspectWordDialog(w, n.summary + "\n" + n.transcript,
+            onReplace = { right ->
+                scope.launch(Dispatchers.IO) {
+                    db.noteDao().byId(n.id)?.let {
+                        db.noteDao().update(it.copy(
+                            summary = hu.orajegyzet.ai.SpellWords.replaceWord(it.summary, w, right),
+                            transcript = hu.orajegyzet.ai.SpellWords.replaceWord(it.transcript, w, right)))
+                    }
+                }
+                pickedWord = null
+            },
+            onAccept = {
+                scope.launch(Dispatchers.IO) { Settings.addGlossaryWord(ctx, w) }
+                pickedWord = null
+            },
+            onDismiss = { pickedWord = null })
     }
 
     if (alertMessage != null) {

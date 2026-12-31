@@ -32,7 +32,7 @@ fun BackButton(onBack: () -> Unit) {
  * de a jegyzetekhez bőven elég.
  */
 @Composable
-fun MarkdownText(md: String, modifier: Modifier = Modifier) {
+fun MarkdownText(md: String, modifier: Modifier = Modifier, marked: Set<String> = emptySet()) {
     Column(modifier) {
         md.lines().forEach { raw ->
             val line = raw.trimEnd()
@@ -49,7 +49,7 @@ fun MarkdownText(md: String, modifier: Modifier = Modifier) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                         cells.forEachIndexed { idx, c ->
                             Text(
-                                parseInline(c),
+                                markWords(parseInline(c), marked),
                                 fontSize = 13.sp,
                                 fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(if (idx == 0 && c.length <= 3) 0.4f else 1f).padding(end = 6.dp)
@@ -58,17 +58,17 @@ fun MarkdownText(md: String, modifier: Modifier = Modifier) {
                     }
                 }
                 trimmed.startsWith("### ") -> Text(
-                    parseInline(trimmed.removePrefix("### ")),
+                    markWords(parseInline(trimmed.removePrefix("### ")), marked),
                     fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                     modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
                 )
                 trimmed.startsWith("## ") -> Text(
-                    parseInline(trimmed.removePrefix("## ")),
+                    markWords(parseInline(trimmed.removePrefix("## ")), marked),
                     fontWeight = FontWeight.Bold, fontSize = 17.sp,
                     modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                 )
                 trimmed.startsWith("# ") -> Text(
-                    parseInline(trimmed.removePrefix("# ")),
+                    markWords(parseInline(trimmed.removePrefix("# ")), marked),
                     fontWeight = FontWeight.Bold, fontSize = 19.sp,
                     modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
                 )
@@ -77,10 +77,10 @@ fun MarkdownText(md: String, modifier: Modifier = Modifier) {
                     val content = trimmed.removePrefix("* ").removePrefix("- ")
                     Row(Modifier.padding(start = (8 + indent * 4).dp, top = 1.dp, bottom = 1.dp)) {
                         Text("•  ")
-                        Text(parseInline(content))
+                        Text(markWords(parseInline(content), marked))
                     }
                 }
-                else -> Text(parseInline(line), modifier = Modifier.padding(vertical = 1.dp))
+                else -> Text(markWords(parseInline(line), marked), modifier = Modifier.padding(vertical = 1.dp))
             }
         }
     }
@@ -93,6 +93,25 @@ internal fun isTableSeparator(line: String): Boolean =
 /** Egy táblázatsor cellái (a szélső | jelek nélkül). */
 internal fun tableCells(line: String): List<String> =
     line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
+
+/**
+ * Gyanús (a szótárban nem szereplő) szavak kiemelése (1.3.5): borostyán háttér, dőlt betű, aláhúzás.
+ * Három jel együtt, hogy színtévesztők és sötét módban is látszódjon.
+ */
+internal fun markWords(text: AnnotatedString, marked: Set<String>): AnnotatedString {
+    if (marked.isEmpty()) return text
+    val b = AnnotatedString.Builder(text)
+    hu.orajegyzet.ai.SpellWords.ranges(text.text).filter { text.text.substring(it) in marked }
+        .forEach { b.addStyle(SUSPECT, it.first, it.last + 1) }
+    return b.toAnnotatedString()
+}
+
+private val SUSPECT = SpanStyle(
+    color = androidx.compose.ui.graphics.Color(0xFF5D3A00),
+    background = androidx.compose.ui.graphics.Color(0xFFFFE08A),
+    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+    textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+)
 
 private fun parseInline(s: String): AnnotatedString = buildAnnotatedString {
     var i = 0
