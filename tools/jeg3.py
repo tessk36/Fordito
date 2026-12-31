@@ -12,9 +12,11 @@ with litert_lm.Engine(sys.argv[1],backend=litert_lm.Backend.CPU(),max_num_tokens
     def ask(p,seed=3,n=900):
         with e.create_conversation(system_message=system,max_output_tokens=n,sampler_config=litert_lm.SamplerConfig(seed=seed,top_k=10,top_p=0.9,temperature=0.1)) as k:
             r=k.send_message(p); return r["content"][0]["text"]
-    for nm,t in (("REGI",OLD),("UJ",NEW)):
-        for sd in (3,7): print("==",nm,sd); print(ask(P+"\n\n"+t,sd))
-    s=re.split(r"(?<=[.!?])\s+",NEW); U=re.compile("(még|azt|viszont) (még )?nem tudjuk|ne dönts|visszatérünk rá",re.I)
-    for i,x in enumerate(s):
-        if U.search(x):
-            for back in (3,5): print("KERDES",back,x,"->",ask(oq(x," ".join(s[max(0,i-back):i+2])),n=60))
+    s=re.split(r"(?<=[.!?])\s+",NEW)
+    H=re.split(r"(?<=[.!?])\s+","Felmerült, hogy vegyünk-e egy elektromos autót. Az ára 14 millió forint lenne. Erről ma nem döntöttünk. Előbb megvárjuk a pályázat kiírását. Felmerült az is, hogy legyen-e ingyenes szállítás. Katalin szerint 15 ezer forint felett kellene, szerintem ez drága nekünk. Hosszan beszéltünk róla, de nem jutottunk dűlőre, úgyhogy ezt nyitva hagyjuk. A kerékpártároló. Többen szeretnék az udvarra, mások a pincébe. A pince nedves, ott rozsdásodhatnak a biciklik. Ebben ma nem tudunk dönteni, kérdezzük meg a lakókat. Azt viszont még nem tudjuk, honnan lesz pénz a kapu javítására. És ami január végén is megmarad, azt felajánljuk az óvodának? Ezt majd akkor meglátjuk, most ne döntsünk róla.")
+    U=re.compile("(még|azt|viszont) (még )?nem tudjuk|ne dönts|visszatérünk rá|nem (tudunk )?dönt|dűlőre",re.I)
+    def v2(x,c): return f"Részlet egy megbeszélésből: „{c}”\n\nEbben a mondatban valami eldöntetlen maradt: „{x}” Írd le egyetlen rövid kérdésként, miről kell később dönteni. A kérdés a dologról szóljon, ne a döntésről: a „döntés” és a „visszatér” szót ne használd. Ha két lehetőség közül kell választani, mindkettőt írd le („Felújítsuk a régit, vagy vegyünk újat?”, „Legyen-e …?”, „Ki …?”). Csak a részletben elhangzott dolgokat használd. Csak a kérdést írd le."
+    for L in (s,H):
+        for i,x in enumerate(L):
+            if U.search(x):
+                for sd in (3,7): print("KERDES",x[:60],"| regi5:",ask(oq(x," ".join(L[max(0,i-5):i+2])),sd,60),"| uj5:",ask(v2(x," ".join(L[max(0,i-5):i+2])),sd,60))
