@@ -7,7 +7,7 @@ join = lambda s: "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', s)).replace("\\n", "
 st = open(B + "SummaryStyles.kt", encoding="utf-8").read()
 example = re.search(r'val EXAMPLE = """(.*?)"""', st, re.S).group(1)
 P0 = re.search(r'const val DEFAULT = """(.*?)"""', st, re.S).group(1).replace("$EXAMPLE", example)
-block = re.search(r'BLOCK_FACTS_PROMPT[^=]*=(.*?)\n\n', st, re.S).group(1)
+block = re.search(r'BLOCK_FACTS_PROMPT[^=]*=(.*?)\n(?:\n|\})', st, re.S).group(1)
 block = block.split('"""')[1].strip() if '"""' in block else join(block)
 system = join(re.search(r'const val SYSTEM_INSTRUCTION =(.*?)\n\n', open(B + "GemmaEngine.kt", encoding="utf-8").read(), re.S).group(1))
 P1 = """Készíts emlékeztetőt a megbeszélés leiratából, ezzel a szerkezettel:
