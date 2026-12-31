@@ -1,4 +1,9 @@
 pluginManagement {
+    // A LiteRT-LM 0.21 Java 25-ös osztályfájlokat szállít; az AGP 8.9 saját D8-a ezt még nem olvassa.
+    buildscript {
+        repositories { google(); mavenCentral() }
+        dependencies { classpath("com.android.tools:r8:9.1.31") }
+    }
     repositories {
         google()
         mavenCentral()
