@@ -1,5 +1,10 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.2 teszt (versionCode 21) – Valódi modellel kimért összefoglaló
+
+- Az összefoglaló utasítása mintapéldát kapott: a próbákon az E2B és az új E4B is minden ember feladatát felsorolta.
+- „…-ról nem töltöttünk” az összefoglalónak már „nem döntöttünk”; az üres („nincs megadva”) részek eltűnnek.
+
 ## 1.3.1 teszt (versionCode 20) – Rendezettebb összefoglaló, négyféle Gemma-próba
 
 - **Összefoglaló:** szigorúbb utasítás (a Lényeg megnevezi a témákat, minden vállalás a Feladatokhoz kerül), és utólagos rendezés: a „Név …” kezdetű döntés átkerül a feladatokhoz, a kettőzött és az üres részek eltűnnek.
