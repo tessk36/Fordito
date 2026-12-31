@@ -1,5 +1,9 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.8 teszt (versionCode 27)
+
+- Kisebb APK: kimaradnak az emulátorhoz és a 32 bites telefonokhoz való motorfájlok.
+
 ## 1.3.7 teszt (versionCode 26)
 
 - A „lejára” (régies alak) is gyanúsnak számít.
