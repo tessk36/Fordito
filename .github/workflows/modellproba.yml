@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mit: [P3, P4, P5, kerdes]
+        mit: [P4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -79,35 +79,13 @@ with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=819
         with e.create_conversation(system_message=system, max_output_tokens=n, sampler_config=litert_lm.SamplerConfig(seed=seed, **SET)) as c:
             r = c.send_message(prompt)
         return "".join(p.get("text", "") for p in r["content"]).strip()
-    if which == "kerdes":
-        for title, a, b, task, want in (("JEG5", "Barta László", "Fekete Ádám", "megrendeli a teherautót", 2), ("HOSSZU", "Lengyel István", "Szűcs Dóra", "megrendeli a polcokat és a pultot", 2), ("REJTETT", "Hegedűs Márta", "Oláh Nóra", "összeállít egy kérdőívet", 2)):
-            for x, y, w in ((a, b, want), (b, a, 3 - want)):
-                print(f"### kerdes {title} várt {w}: " + ask(f"""Leirat:
-{T[title][0]}
-
-Kérdés: a megbeszélés végén kinek a feladata ez: „{task}”?
-1. {x}
-2. {y}
-3. mindkettőjüké
-Csak a számot írd le.""", n=5), flush=True)
-        both = "Megbeszéltük, hogy Kiss Anna és Nagy Péter együtt megírja a jelentést péntekig. Anna a szöveget, Péter a táblázatokat készíti."
-        print("### kerdes KÖZÖS várt 3: " + ask(f"""Leirat:
-{both}
-
-Kérdés: a megbeszélés végén kinek a feladata ez: „megírja a jelentést”?
-1. Kiss Anna
-2. Nagy Péter
-3. mindkettőjüké
-Csak a számot írd le.""", n=5), flush=True)
-        sys.exit()
-    ok = bad_n = n = 0
+    TRIG = re.compile(r"(még|azt|viszont) (még )?nem tudjuk|nem (tudunk )?dönt|ne dönts|dűlőre|nyitva hagy|visszatérünk rá|meglátjuk", re.I)
     for title, (txt, good, bad) in T.items():
-        for seed in (0, 1):
-            src = txt.replace("Rendben, olvasom.", "Rendben, olvasom.") + (" Eddig tart leállíthatod! Köszönöm szépen, szervusztok!" if seed and title == "JEG5" else "")
-            out = ask(V[which] + "\n\nSzöveg:\n" + src, seed)
-            miss = [g for g in good if not re.search(g, out, re.I)]; wrong = [b for b in bad if re.search(b, out, re.I)]
-            leak = [x for x in ("Vida", "Pál Rita", "Bíró", "sátor", "zenekar") if x in out]
-            ok += len(good) - len(miss); n += len(good); bad_n += len(wrong) + len(leak)
-            q = re.search(r"(?s)(\*\*Kockázatok.*)", out)
-            print(f"### {which} {title} #{seed}: {len(good)-len(miss)}/{len(good)}, HIBÁS {wrong} {leak}, hiányzik {miss}\n{q.group(1) if q and title in ('JEG5','JEG4') else ''}\n", flush=True)
-    print(f"### ÖSSZ {which}: {ok}/{n}, hibás {bad_n}", flush=True)
+        sents = re.split(r"(?<=[.!?])\s+", txt)
+        for k, x in enumerate(sents):
+            if not TRIG.search(x): continue
+            ctx = " ".join(sents[max(0, k - 3):k + 2])
+            out = ask(f"""Részlet egy megbeszélésből: „{ctx}”
+
+Ebben a mondatban valami eldöntetlen maradt: „{x}” Írd le egyetlen rövid kérdő mondatban, miről kell még dönteni. Nevezd meg a tárgyát, és csak a részletben elhangzott dolgokat használd („Legyen-e …?”, „Vegyünk-e …?”, „Melyik …?”, „Ki …?”). Csak a kérdést írd le.""", n=60)
+            print(f"### nyitott {title}: {x}\n   => {out}", flush=True)
