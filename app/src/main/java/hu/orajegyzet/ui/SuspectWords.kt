@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 /** Az ellenőrizendő szavak kártyája: egy szóra koppintva javítható vagy elfogadható (1.3.5). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SuspectWordsCard(words: List<String>, onPick: (String) -> Unit) {
+fun SuspectWordsCard(words: List<String>, notes: Map<String, String>, onPick: (String) -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text("${words.size} szó ellenőrizendő", fontWeight = FontWeight.Medium,
@@ -25,7 +25,7 @@ fun SuspectWordsCard(words: List<String>, onPick: (String) -> Unit) {
             Text("Nincsenek benne a magyar szótárban: elírás, félrehallás vagy ritka név. Koppints rá a javításhoz.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onTertiaryContainer)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                words.take(20).forEach { w -> AssistChip(onClick = { onPick(w) }, label = { Text(w) }) }
+                words.take(20).forEach { w -> AssistChip(onClick = { onPick(w) }, label = { Text(notes[w]?.let { "$w → $it" } ?: w) }) }
             }
             if (words.size > 20) Text("… és még ${words.size - 20}", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onTertiaryContainer)
@@ -39,7 +39,7 @@ fun SuspectWordDialog(
     word: String, text: String, onReplace: (String) -> Unit, onAccept: () -> Unit, onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
-    var fixed by remember(word) { mutableStateOf(word) }
+    var fixed by remember(word) { mutableStateOf(hu.orajegyzet.ai.SpellFix.notes(text)[word] ?: word) }
     val suggestions by produceState(emptyList<String>(), word) {
         value = withContext(Dispatchers.Default) { SpellChecker.suggestions(ctx, word) }
     }

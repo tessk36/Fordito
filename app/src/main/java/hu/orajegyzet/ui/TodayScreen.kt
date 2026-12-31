@@ -781,7 +781,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 if (n.status == NoteStatus.PROCESSING || n.status == NoteStatus.QUEUED) {
                     item { ProcessingIndicator(label = n.progress) }
                 }
-                if (suspects.isNotEmpty()) item { SuspectWordsCard(suspects) { pickedWord = it } }
+                if (suspects.isNotEmpty()) item { SuspectWordsCard(suspects, remember(n.transcript) { hu.orajegyzet.ai.SpellFix.notes(n.transcript) }) { pickedWord = it } }
                 if (n.summary.isNotBlank()) {
                     item { Text(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "Kivonat a leiratból (nem AI)" else "Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
                     item { MarkdownText(n.summary, marked = marked) }
@@ -819,7 +819,12 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 pickedWord = null
             },
             onAccept = {
-                scope.launch(Dispatchers.IO) { Settings.addGlossaryWord(ctx, w) }
+                scope.launch(Dispatchers.IO) {
+                    Settings.addGlossaryWord(ctx, w)
+                    db.noteDao().byId(n.id)?.let {   // a szó jó, a zárójeles javaslat törölhető
+                        db.noteDao().update(it.copy(transcript = hu.orajegyzet.ai.SpellWords.replaceWord(it.transcript, w, w)))
+                    }
+                }
                 pickedWord = null
             },
             onDismiss = { pickedWord = null })

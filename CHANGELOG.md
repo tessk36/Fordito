@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.9 teszt (versionCode 28) – Javaslat a leiratban, feltételes kockázat
+
+- A leirat gyanús szavai mögé a Gemma zárójelben odaírja a javaslatát: „Vöröseszter (Vörös Eszter?)”. Az eredeti szó marad. Csak betűre hasonló, létező szó kerülhet be; az összefoglaló már a javasolt alakból készül.
+- A kockázat feltételes marad („ha a fűtés nem készül el…”).
+- Alacsonyabb hőmérséklet (0,3 → 0,1) és top-K (40 → 10), mérés alapján.
+
 ## 1.3.8 teszt (versionCode 27)
 
 - Kisebb APK: kimaradnak az emulátorhoz és a 32 bites telefonokhoz való motorfájlok.

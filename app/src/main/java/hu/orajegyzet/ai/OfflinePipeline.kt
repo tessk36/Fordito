@@ -93,17 +93,18 @@ class OfflinePipeline(
         }
 
         // 1.3: kötött szerkezet (döntések, feladatok, kockázatok…), mert ebben megmaradnak a nevek és a dátumok
-        val style = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(clean))
+        wordFixes = emptyMap()
+        val style = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(clean), fixWords = true)
         val text = if (style.engine == SummaryEngine.GEMMA) SummaryTidy.tidy(style.text) else style.text
-        return NoteResult(transcript, text, notes, keywords, engine = style.engine, warning = style.warning)
+        return NoteResult(SpellFix.annotate(transcript, wordFixes), text, notes, keywords, engine = style.engine, warning = style.warning)
     }
 
     /** Stílusgomb / blokkos összefoglaló eredménye. */
     data class StyleResult(val text: String, val engine: String, val warning: String? = null)
 
     /** Stílusgombok offline összefoglalója (hosszú leiratnál blokkonként, map-reduce). */
-    suspend fun gemmaStyle(instruction: String, transcript: String): StyleResult {
-        val clean = transcript.trim()
+    suspend fun gemmaStyle(instruction: String, transcript: String, fixWords: Boolean = false): StyleResult {
+        val clean = SpellFix.resolved(transcript.trim())
         if (clean.isBlank()) return StyleResult("(Üres leirat.)", SummaryEngine.EXTRACTIVE, "A leirat üres.")
         if (isTooShortForGemma(clean)) {
             return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE, tooShortMessage(clean))
@@ -111,7 +112,7 @@ class OfflinePipeline(
         val gemmaFile = GemmaModel.file(ctx)
             ?: return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "Nincs telepítve Gemma-modell (Beállítások → Modellek), kivonat készült.")
-        val result = gemmaMutex.withLock { gemmaSummarize(instruction, clean, gemmaFile, styled = true) }
+        val result = gemmaMutex.withLock { gemmaSummarize(instruction, clean, gemmaFile, styled = true, fixWords = fixWords) }
         if (result.engine == SummaryEngine.GEMMA && echoesPrompt(result.text, SummaryStyles.withoutExample(instruction))) {
             return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
                 "A Gemma a kérést ismételte vissza, kivonat készült. Próbáld újra.")
@@ -126,8 +127,9 @@ class OfflinePipeline(
      * A modell a teljes folyamat alatt EGYSZER töltődik be.
      */
     private suspend fun gemmaSummarize(
-        instruction: String, clean: String, gemmaFile: File, styled: Boolean = false
+        instruction: String, original: String, gemmaFile: File, styled: Boolean = false, fixWords: Boolean = false
     ): StyleResult {
+        var clean = original
         val fallback = { why: String ->
             Log.w("FuleloAI", "summary engine=EXTRACTIVE reason=$why")
             StyleResult(Extractive.summarize(clean, 8), SummaryEngine.EXTRACTIVE, why)
@@ -142,6 +144,10 @@ class OfflinePipeline(
             return fallback("A Gemma nem futott: ${e.message}. Kivonat látható.")
         }
         try {
+            if (fixWords) {
+                wordFixes = suggestWords(session, clean, deadline)
+                clean = wordFixes.entries.fold(clean) { t, (w, right) -> SpellWords.replaceWord(t, w, right) }
+            }
             val single = finalPrompt(instruction, clean, styled)
             var text: String? = null
             if (fitsInOneCall(single, styled, session.contextTokens)) {
@@ -196,6 +202,28 @@ class OfflinePipeline(
         } finally {
             session.close()
         }
+    }
+
+    /** A legutóbbi futás javaslatai: gyanús szó a leiratban → a Gemma szerint helyes alak (1.3.9). */
+    private var wordFixes: Map<String, String> = emptyMap()
+
+    /** A leirat szótáron kívüli szavaihoz mondatonként javaslatot kér; csak létező, betűre hasonló szó marad meg. */
+    private suspend fun suggestWords(session: GemmaSession, text: String, deadline: Long): Map<String, String> {
+        val glossary = hu.orajegyzet.data.Settings.get(ctx).whisperGlossary
+        val words = SpellChecker.unknownWords(ctx, text, glossary).take(12)
+        if (words.isEmpty()) return emptyMap()
+        val names = (SpellFix.names(text) + glossary.split(',').map { it.trim() }.filter { it.isNotBlank() }).distinct().take(25)
+        val out = linkedMapOf<String, String>()
+        for ((i, w) in words.withIndex()) {
+            if (System.currentTimeMillis() > deadline - TOTAL_SUMMARY_MS / 2) break
+            val sentence = SpellWords.sentenceOf(text, w)
+            if (sentence.isBlank()) continue
+            onProgress?.invoke("Leirat: gyanús szavak (${i + 1}/${words.size})")
+            val fixed = session.generate(SpellFix.prompt(w, sentence, names), 60_000L, maxOutputTokens = 160)
+            val right = SpellFix.extract(w, sentence, fixed) ?: continue
+            if (SpellChecker.unknownWords(ctx, right, glossary).isEmpty()) out[w] = right
+        }
+        return out
     }
 
     /**

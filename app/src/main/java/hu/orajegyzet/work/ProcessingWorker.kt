@@ -95,6 +95,8 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     pipeline.resummarize(note.transcript, note.subject, dateLabel, note.lessonId != null)
                 }
                 dao.update(note.copy(status = NoteStatus.DONE, summary = r.summary,
+                    // 1.3.9: a gyanús szavak mögé zárójelben javaslat kerülhet
+                    transcript = if (r.engine == SummaryEngine.GEMMA && r.transcript.isNotBlank()) r.transcript else note.transcript,
                     structured = r.structured, keywords = r.keywords.joinToString(", "), error = "",
                     summaryEngine = r.engine ?: if (gemini) SummaryEngine.GEMINI else null,
                     processedOnline = if (gemini) true else note.processedOnline,
