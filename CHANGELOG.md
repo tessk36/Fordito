@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.0 teszt (versionCode 38) – Kérdezz modul
+
+- Új képernyő: kérdés a jegyzetekről és a betöltött dokumentumokról (PDF, DOCX, TXT, MD), egy dokumentumra vagy jegyzetre szűkítve is.
+- A válasz mindig a telefonon futó Gemmától jön, mellette szó szerint az eredeti részlet. Ha nincs találat, az app ezt írja ki.
+- Jogszabály §-onként, más szöveg címsoronként darabolva; magyar kulcsszavas (BM25) kereső.
+
 ## 1.4.8 teszt (versionCode 37) – Dupla feladat, jegyzőkönyv nyelvezete
 
 - Az „ajánlat” és az „árajánlat” ugyanaz a vállalás, ha az ember és a határidő is egyezik: nem kerül be kétszer.

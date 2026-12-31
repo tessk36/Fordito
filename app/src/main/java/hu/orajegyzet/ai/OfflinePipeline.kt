@@ -140,6 +140,7 @@ class OfflinePipeline(
             Log.w("FuleloAI", "summary engine=EXTRACTIVE reason=$why")
             StyleResult(Extractive.summarize(clean, 8), SummaryEngine.EXTRACTIVE, why)
         }
+        closeChatLocked()
         releaseWarmWhisper()   // megvárja a futó átírást
         System.gc()
         val deadline = System.currentTimeMillis() + TOTAL_SUMMARY_MS
@@ -494,6 +495,7 @@ class OfflinePipeline(
             cancelRelease()
             return warmWhisper!!
         }
+        closeChatNow()   // a két nagy modell együtt nem fér el a memóriában
         runCatching { warmWhisper?.cleanup() }
         warmWhisper = null; warmModelPath = null
         val w = Whisper(ctx.applicationContext)
@@ -643,6 +645,32 @@ class OfflinePipeline(
             warmMutex.withLock {
                 runCatching { warmWhisper?.cleanup() }
                 warmWhisper = null; warmModelPath = null
+            }
+        }
+
+        /** A Kérdezz modul meleg Gemmája (1.5): két kérdés között bent marad, összefoglaló és átírás előtt felszabadul. */
+        private var chatSession: GemmaSession? = null
+        private var chatRelease: Job? = null
+
+        private fun closeChatLocked() { chatSession?.closeAndWait(); chatSession = null }
+
+        fun closeChatNow() { if (gemmaMutex.tryLock()) try { closeChatLocked() } finally { gemmaMutex.unlock() } }
+
+        suspend fun askGemma(ctx: Context, prompt: String, maxTokens: Int, onStep: (String) -> Unit): String {
+            val file = GemmaModel.file(ctx) ?: throw IllegalStateException("Nincs telepítve Gemma-modell (Beállítások → Modellek).")
+            chatRelease?.cancel()
+            if (gemmaMutex.isLocked) onStep("Várok, a Gemma épp összefoglalót készít…")
+            return gemmaMutex.withLock {
+                try {
+                    val s = chatSession ?: run {
+                        onStep("Gemma betöltése…"); releaseWarmWhisper(); System.gc()
+                        GemmaSession.open(ctx, file).also { chatSession = it }
+                    }
+                    onStep("Gemma válaszol…")
+                    s.generate(prompt, 120_000L, maxOutputTokens = maxTokens)
+                } catch (e: Exception) { closeChatLocked(); throw e }
+            }.also {
+                chatRelease = warmScope.launch { delay(180_000L); gemmaMutex.withLock { closeChatLocked() } }
             }
         }
 

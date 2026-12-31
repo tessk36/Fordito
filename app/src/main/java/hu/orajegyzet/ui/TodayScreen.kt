@@ -53,6 +53,7 @@ fun TodayScreen(
     onOpenSchedule: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenAsk: () -> Unit,
     onStartRecording: (Long?, String?) -> Unit,
     onStopRecording: () -> Unit
 ) {
@@ -274,6 +275,7 @@ fun TodayScreen(
             TopAppBar(
                 title = {},
                 actions = {
+                    TextButton(onClick = onOpenAsk) { Text("Kérdezz", maxLines = 1) }
                     TextButton(onClick = onOpenAssistant) { Text("Projekt AI", maxLines = 1) }
                     TextButton(onClick = onOpenHistory) { Text("Korábbi", maxLines = 1) }
                     if (schoolMode) TextButton(onClick = onOpenSchedule) { Text("Órarend", maxLines = 1) }
@@ -479,7 +481,7 @@ fun TodayScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
+fun NoteDetailScreen(noteId: Long, onBack: () -> Unit, onAsk: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember { Db.get(ctx) }
@@ -668,6 +670,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                             }
                         }
 
+                        if (n.transcript.length > 40) OutlinedButton(onClick = onAsk) { Text("💬 Kérdezz erről a jegyzetről") }
                         // 2. Típus szerinti összefoglaló kérése
                         Text("Különböző típusú összefoglaló kérése:", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

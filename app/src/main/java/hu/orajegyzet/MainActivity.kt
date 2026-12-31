@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenSchedule = { nav.navigate("schedule") },
                                 onOpenSettings = { nav.navigate("settings") },
                                 onOpenHistory = { nav.navigate("history") },
+                                onOpenAsk = { nav.navigate("ask/0") },
                                 onStartRecording = { lessonId, title -> startRecordingChecked(lessonId, title) },
                                 onStopRecording = { RecordingService.stop(this@MainActivity) }
                             )
@@ -81,7 +82,10 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("note/{id}") { back ->
                             val id = back.arguments?.getString("id")?.toLongOrNull() ?: return@composable
-                            NoteDetailScreen(noteId = id, onBack = { nav.popBackStack() })
+                            NoteDetailScreen(noteId = id, onBack = { nav.popBackStack() }, onAsk = { nav.navigate("ask/$id") })
+                        }
+                        composable("ask/{id}") { back ->
+                            hu.orajegyzet.ui.AskScreen(back.arguments?.getString("id")?.toLongOrNull()?.takeIf { it > 0 }, onBack = { nav.popBackStack() })
                         }
                         composable("schedule") { ScheduleScreen(onBack = { nav.popBackStack() }) }
                         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }

@@ -361,6 +361,7 @@ object ReportBuilder {
             val facts = gemmaFacts()
             try {
                 OfflinePipeline.releaseWarmWhisper()
+                OfflinePipeline.closeChatNow()
                 val raw = GemmaSession.open(ctx, gemmaFile).use { it.generate(prompt(type, facts), gemmaTimeoutMs) }
                 val text = OfflinePipeline.cleanLoops(raw)
                 when {

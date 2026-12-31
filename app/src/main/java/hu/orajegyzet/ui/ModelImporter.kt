@@ -88,6 +88,7 @@ object ModelImporter {
             onStep("Gemma próba ${i + 1}/${modes.size}: ${mode.label}…")
             running.writeText(key(mode))
             try {
+                hu.orajegyzet.ai.OfflinePipeline.closeChatNow()
                 val session = GemmaSession.open(ctx, f, mode = mode)
                 try {
                     val t0 = System.currentTimeMillis()
