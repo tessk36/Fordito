@@ -37,9 +37,9 @@ A példa adatait ne használd fel.
 V = {"A": STRUCT + END, "B": STRUCT + EX + END}
 t = time.time()
 with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=4000, enable_ynnpack=False) as e:
-    for v, ins in V.items():
+    for v, ins in list(V.items())[1:]:
         for title, txt in (("JEG4", JEG4), ("UJ", UJ)):
-            for run in range(2):
+            for run in range(1):
                 t = time.time()
                 with e.create_conversation(system_message=system, max_output_tokens=900,
                         sampler_config=litert_lm.SamplerConfig(top_k=40, top_p=0.95, temperature=0.3, seed=run+7)) as c:
