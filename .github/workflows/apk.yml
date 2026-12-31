@@ -30,6 +30,19 @@ jobs:
         run: bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
       - name: APK
         run: bash ./gradlew --no-daemon --stacktrace :app:assembleDebug
+      - name: APK ellenőrzése (gyorsító utasítások, azonosító, aláírás)
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*.apk)
+          ls -l "$APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|^application-label:"
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          unzip -oq "$APK" 'lib/arm64-v8a/*' -d /tmp/apk
+          ls -l /tmp/apk/lib/arm64-v8a
+          OD=$(ls "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump | tail -1)
+          N=$("$OD" -d --mattr=+dotprod,+i8mm /tmp/apk/lib/arm64-v8a/libggml-cpu.so | grep -cE "\s(sdot|smmla)\s")
+          echo "sdot/smmla utasítások: $N"
+          [ "$N" -gt 0 ]
       - uses: actions/upload-artifact@v4
         with:
           name: AssiSten-s-1.2.0-teszt
