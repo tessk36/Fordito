@@ -117,7 +117,7 @@ object ReportBuilder {
     /**
      * A havi tényblokk: a hónap megbeszélései (összefoglalóval), a hónapban mentett AI-szövegek,
      * a hónap döntései/kockázatai és a feladatok állapota. [maxChars] a teljes hossz felső korlátja
-     * (Gemmánál kb. 11 000 karakter fér a 4000 tokenes keretbe); a szövegek arányosan rövidülnek.
+     * (Gemmánál kb. 7000 karakter fér a 4000 tokenes keretbe); a szövegek arányosan rövidülnek.
      */
     fun monthlyFactBlock(
         p: ProjectEntity, month: java.time.YearMonth, meetings: List<MeetingDigest>, saved: List<SavedDigest>,
@@ -325,7 +325,7 @@ object ReportBuilder {
     ): Report = route(
         ctx, s, MONTHLY, forceGemini,
         geminiFacts = monthlyFactBlock(p, month, meetings, saved, events, tasks, maxChars = 60_000),
-        gemmaFacts = { monthlyFactBlock(p, month, meetings, saved, events, tasks, maxChars = FACT_TOKEN_BUDGET * 4) },
+        gemmaFacts = { monthlyFactBlock(p, month, meetings, saved, events, tasks, maxChars = GemmaSession.charsForTokens(FACT_TOKEN_BUDGET)) },
         template = { monthlyTemplate(p, month, meetings, events, tasks) },
         gemmaTimeoutMs = 300_000L
     )

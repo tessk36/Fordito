@@ -79,14 +79,15 @@ class OfflinePipeline(
         val keywords = Extractive.keywords(clean, 8)
         val gemmaFile = GemmaModel.file(ctx)
 
-        val tooShort = clean.length < 400 || countSentences(clean) < 4
         val skipReason: String? = when {
             !useGemma -> "A Gemma ki van kapcsolva a Beállításokban, kivonat készült."
             gemmaFile == null -> "Nincs telepítve Gemma-modell (Beállítások → Modellek), kivonat készült."
-            else -> null // rövid szövegnél is kivonat készül, de az nem hiba
+            // 1.2: a rövid leirat okát is kiírjuk, különben úgy tűnik, mintha a Gemma nem lenne bekötve
+            isTooShortForGemma(clean) -> tooShortMessage(clean)
+            else -> null
         }
-        if (gemmaFile == null || skipReason != null || tooShort) {
-            Log.i("FuleloAI", "summary engine=EXTRACTIVE reason=${skipReason ?: "short transcript"}")
+        if (gemmaFile == null || skipReason != null) {
+            Log.i("FuleloAI", "summary engine=EXTRACTIVE reason=$skipReason")
             return NoteResult(transcript, Extractive.summarize(clean, 8), notes, keywords,
                 engine = SummaryEngine.EXTRACTIVE, warning = skipReason)
         }
@@ -106,9 +107,8 @@ class OfflinePipeline(
     suspend fun gemmaStyle(instruction: String, transcript: String): StyleResult {
         val clean = transcript.trim()
         if (clean.isBlank()) return StyleResult("(Üres leirat.)", SummaryEngine.EXTRACTIVE, "A leirat üres.")
-        if (clean.length < 400 || countSentences(clean) < 4) {
-            return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
-                "A leirat túl rövid az AI-összefoglalóhoz, kivonat készült.")
+        if (isTooShortForGemma(clean)) {
+            return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE, tooShortMessage(clean))
         }
         val gemmaFile = GemmaModel.file(ctx)
             ?: return StyleResult(Extractive.summarize(clean, 6), SummaryEngine.EXTRACTIVE,
@@ -178,7 +178,7 @@ class OfflinePipeline(
             }
             val finalText = text ?: ""
             val processed = cleanLoops(finalText)
-            if (processed.length < (if (styled) 20 else 40))
+            if (processed.length < 20)
                 return fallback("A Gemma válasza üres vagy túl rövid volt. Kivonat látható.")
             // 1.1.2: a kért szerkezet szavai (pl. „Határozatok", „Felelős") nem számítanak kitaláltnak;
             // a Gemma szövege csak nagyon alacsony egyezésnél vész el, különben figyelmeztetéssel marad.
@@ -478,6 +478,13 @@ class OfflinePipeline(
     companion object {
         private const val MAX_TRANSCRIPT_CHARS = 24_000
         private const val RESPONSE_TOKENS = 500
+        /** 1.2: ennél rövidebb leiratot nincs értelme összefoglalni (korábban 400 karakter és 4 mondat volt). */
+        const val MIN_GEMMA_CHARS = 120
+
+        fun isTooShortForGemma(clean: String): Boolean = clean.length < MIN_GEMMA_CHARS
+
+        fun tooShortMessage(clean: String): String =
+            "A leirat túl rövid az AI-összefoglalóhoz (${clean.length} karakter, legalább $MIN_GEMMA_CHARS kell), kivonat készült."
         private const val STYLED_RESPONSE_TOKENS = 1200
         private const val BLOCK_TIMEOUT_MS = 120_000L
         private const val TOTAL_SUMMARY_MS = 10 * 60_000L

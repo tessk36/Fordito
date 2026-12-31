@@ -34,6 +34,9 @@ android {
                         "-DGGML_BUILD_NUMBER=0",
                         "-DGGML_BUILD_COMMIT=unknown",
                         "-DGIT_EXE=echo",
+                        // 1.2: ARM gyorsító utasítások (dotprod, fp16, i8mm). Enélkül a ggml az alap
+                        // armv8-a kódot fordítja. Snapdragon 8 Gen 1 vagy újabb kell hozzá.
+                        "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16+i8mm",
                         // KRITIKUS a sebességhez: debug buildben is teljes optimalizálás,
                         // különben a Whisper 10-50x lassabb (-O0).
                         "-DCMAKE_C_FLAGS_DEBUG=-O3",

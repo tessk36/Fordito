@@ -1,5 +1,14 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.2.0 teszt (versionCode 16) – Rövid leirat is a Gemmához kerül, gyorsabb Whisper
+
+- Külön tesztapp (`hu.orajegyzet.teszt`, „AssiSten-s 1.2 teszt”): a régi mellé települ, a modelleket ebbe is importálni kell.
+- **Hibajavítás:** 400 karakter vagy 4 mondat alatt a Gemma jelzés nélkül kimaradt. Mostantól 120 karaktertől fut, alatta pedig a jegyzet kiírja az okot.
+- **Hibajavítás:** a tokenbecslés 4 helyett 2,5 karakter/token, így a hosszú magyar leirat nem fut ki a 4000 tokenes keretből (több, kisebb blokk készül).
+- **Whisper:** ARM gyorsító utasításokkal fordul (dotprod, fp16, i8mm); Snapdragon 8 Gen 1 vagy újabb kell hozzá.
+- Új letöltési link: magyarra finomhangolt Whisper large-v3-turbo.
+- GitHub Actions: minden feltöltéskor lefutnak a tesztek, és elkészül az APK.
+
 ## 1.1.8 (versionCode 15) – Összeomlás javítása döntés / feladat törlésekor
 
 - **Hibajavítás:** a Projekt Asszisztensben egy döntés/kockázat vagy egy Gantt-feladat **törlése** összeomlást okozott (NullPointerException). A szerkesztett elem a törlés indításakor már ki volt ürítve, mire a háttérmenet futott. A törlendő elem most előre rögzítődik.

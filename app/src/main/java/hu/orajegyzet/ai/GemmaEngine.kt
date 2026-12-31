@@ -174,8 +174,14 @@ class GemmaSession private constructor(
             "Magyar nyelvű, tárgyilagos hivatali asszisztens vagy. Kizárólag a kapott szövegben szereplő " +
                 "tényeket használod, nem találsz ki nevet, dátumot vagy számot. Bevezető és megjegyzés nélkül válaszolsz."
 
-        /** Durva tokenbecslés magyar szövegre: kb. 4 karakter / token. */
-        fun estimateTokens(text: String): Int = (text.length + 3) / 4
+        /**
+         * Óvatos tokenbecslés magyar szövegre: 2,5 karakter / token (1.2). A korábbi 4-es arány angolra illik;
+         * a ragozott, ékezetes magyar szó több tokenre esik szét, így a hosszú leirat kifuthatott a keretből.
+         */
+        fun estimateTokens(text: String): Int = (text.length * 2 + 4) / 5
+
+        /** Ennyi magyar karakter fér biztonsággal az adott tokenkeretbe (az estimateTokens fordítottja). */
+        fun charsForTokens(tokens: Int): Int = tokens * 5 / 2
 
         /**
          * Betöltés: először GPU-n, hiba esetén CPU-n. Az initialize() akár 10–30 mp is lehet,

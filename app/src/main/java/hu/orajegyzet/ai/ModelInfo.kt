@@ -71,13 +71,15 @@ object ModelInfo {
 
     /** Közvetlen letöltési linkek (a telefon böngészője a Letöltések mappába menti). */
     val DOWNLOADS = listOf(
-        Download("Whisper large-v3-turbo q5_0", "574 MB · ajánlott",
+        Download("Whisper magyar (finomhangolt) q5_0", "574 MB · csak magyar beszédhez",
+            "https://huggingface.co/sarpba/whisper-hu-large-v3-turbo-finetuned-GGML/resolve/main/ggml-hu-whisper-large-v3-turbo-finetuned-q5_0.bin?download=true"),
+        Download("Whisper large-v3-turbo q5_0", "574 MB · általános, többnyelvű",
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin?download=true"),
         Download("Whisper large-v3-turbo q8_0", "874 MB · kicsit pontosabb",
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin?download=true"),
-        Download("Gemma 4 E2B", "2,59 GB · gyorsabb",
+        Download("Gemma 4 E2B", "2,59 GB · gyorsabb, kisebb memóriaigény",
             "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm?download=true"),
-        Download("Gemma 4 E4B", "3,66 GB · jobb szöveg, lassabb",
+        Download("Gemma 4 E4B", "3,66 GB · jobb szöveg, 12 GB RAM ajánlott",
             "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm?download=true")
     )
 }

@@ -79,7 +79,8 @@ class Release104Test {
     }
 
     @Test fun tokenEstimateIsAboutFourCharsPerToken() {
-        assertEquals(250, GemmaSession.estimateTokens("x".repeat(1000)))
+        assertEquals(400, GemmaSession.estimateTokens("x".repeat(1000)))
+        assertTrue(GemmaSession.estimateTokens("x".repeat(GemmaSession.charsForTokens(2800))) <= 2800)
         assertEquals(4000, GemmaSession.MAX_TOKENS)
         assertTrue(GemmaSession.estimateTokens("x".repeat(16000)) + 500 > GemmaSession.MAX_TOKENS)
     }
@@ -305,7 +306,7 @@ class ModelInfoTest {
     }
 
     @Test fun downloadsAreDirectHttpsLinks() {
-        assertEquals(4, ModelInfo.DOWNLOADS.size)
+        assertEquals(5, ModelInfo.DOWNLOADS.size)
         assertTrue(ModelInfo.DOWNLOADS.all { it.url.startsWith("https://huggingface.co/") && "/resolve/main/" in it.url })
         assertTrue(ModelInfo.DOWNLOADS.any { it.url.contains("gemma-4-E4B-it.litertlm") })
         assertTrue(ModelInfo.DOWNLOADS.any { it.url.contains("ggml-large-v3-turbo-q5_0.bin") })
@@ -404,4 +405,14 @@ class GeminiModelsTest {
 
     @Test fun encodeDecodeRoundTrip() =
         assertEquals(listOf("a", "b"), GeminiModels.decode(GeminiModels.encode(listOf("a", "b"))))
+
+    /** 1.2: egy fél perces, 281 karakteres felvételnél is a Gemma fut, nem a kivonatoló. */
+    @Test fun shortRecordingStillGoesToGemma() {
+        val text = "Egy átlagos reggel Budapesten. Hat óra ötvenhét perc van, kint még szürke az ég, és a villamos " +
+            "csilingelve fordul be a Margit hídra. A pékségben már sorban állnak az emberek. Egy idős úr két kiflit " +
+            "és egy kakaós csigát kér, aztán kicsit zavartan keresgéli az aprót a kabátzsebében."
+        assertFalse(OfflinePipeline.isTooShortForGemma(text))
+        assertTrue(OfflinePipeline.isTooShortForGemma("Halló, próba."))
+        assertTrue(OfflinePipeline.tooShortMessage("Halló, próba.").contains("13 karakter"))
+    }
 }
