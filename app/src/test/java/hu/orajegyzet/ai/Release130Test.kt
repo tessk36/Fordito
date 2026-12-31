@@ -56,5 +56,5 @@ class Release130Test {
     }
 
     @Test fun preciseBackendIsVisible() =
-        assertEquals("GPU, pontosabb számolással", GemmaSession.describeBackend("GPU", null, precise = true))
+        assertEquals("GPU, pontosabb számolással", GemmaSession.describeBackend("GPU", null, GemmaMode.PRECISE))
 }

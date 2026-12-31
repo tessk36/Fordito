@@ -1,5 +1,12 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.3.1 teszt (versionCode 20) – Rendezettebb összefoglaló, négyféle Gemma-próba
+
+- **Összefoglaló:** szigorúbb utasítás (a Lényeg megnevezi a témákat, minden vállalás a Feladatokhoz kerül), és utólagos rendezés: a „Név …” kezdetű döntés átkerül a feladatokhoz, a kettőzött és az üres részek eltűnnek.
+- **Leirat:** a „Téma:” címke nem szivárog át a Whisper súgószövegéből.
+- **Gemma-próba:** gyors GPU → pontosabb GPU → új GPU-eljárás → processzor; az első értelmesen válaszoló mód marad meg. Amelyik kilépteti az appot, azt legközelebb kihagyja.
+- **Beállítások:** a ritkán kellő számértékek eltűntek (a mentett értékek élnek tovább), a letöltési linkek és az adattörlés nincs szem előtt.
+
 ## 1.3.0 teszt (versionCode 19) – Három mód, tiszta leirat, kötött összefoglaló
 
 - **Három mód** az „Alap elemző” és az „Adatvédelmi zár” helyett: Offline, Vegyes (csak a szöveg megy a Gemininek), Online. Csendes átváltás nincs: hálózat nélkül a felvétel vagy az összefoglaló vár, és kérésre helyben készül el.

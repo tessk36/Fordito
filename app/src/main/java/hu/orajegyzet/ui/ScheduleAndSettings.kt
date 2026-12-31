@@ -193,7 +193,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var s by remember(saved) { mutableStateOf(saved) }
 
     var expAdvanced by remember { mutableStateOf(false) }
-    var expPerf by remember { mutableStateOf(false) }
+    var expDownloads by remember { mutableStateOf(false) }
     var expSchool by remember { mutableStateOf(false) }
     var expOnline by remember { mutableStateOf(false) }
     var geminiListBusy by remember { mutableStateOf(false) }
@@ -212,10 +212,10 @@ fun SettingsScreen(onBack: () -> Unit) {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri?.let {
-            importing = "Gemma importálása és próbabetöltése…"
+            importing = "Gemma másolása…"
             modelMessage = null; modelError = null
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                ModelImporter.runCatching { importGemma(ctx, it) }
+                ModelImporter.runCatching { importGemma(ctx, it) { step -> importing = step } }
                     .onSuccess { r ->
                         modelMessage = "✅ Gemma betöltve: ${r.originalName}, " +
                             "%.0f MB, betöltés %.1f mp, gyorsító: ".format(r.sizeBytes / 1_000_000.0, r.loadSeconds) + r.backend
@@ -514,7 +514,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             importing = "Gemma teszt: betöltés és válasz…"
                             modelMessage = null; modelError = null
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                ModelImporter.runCatching { testGemma(ctx) }
+                                ModelImporter.runCatching { testGemma(ctx) { step -> importing = step } }
                                     .onSuccess { r ->
                                         modelMessage = "✅ Gemma működik – ${r.backend} (betöltés %.1f mp, válasz %.1f mp): "
                                             .format(r.loadSeconds, r.answerSeconds) + r.answer
@@ -542,9 +542,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(), enabled = importing == null) {
                         Text("Gemma modell (.litertlm) importálása")
                     }
-                    Text("Letöltés (a telefon böngészője a Letöltések mappába menti, utána a fenti gombbal importáld):",
-                        fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                    hu.orajegyzet.ai.ModelInfo.DOWNLOADS.forEach { d ->
+                    TextButton(onClick = { expDownloads = !expDownloads }) {
+                        Text(if (expDownloads) "Letöltési linkek elrejtése" else "Modellek letöltése…")
+                    }
+                    if (expDownloads) Text("A telefon böngészője a Letöltések mappába menti, utána a fenti gombbal importáld.",
+                        fontSize = 13.sp)
+                    if (expDownloads) hu.orajegyzet.ai.ModelInfo.DOWNLOADS.forEach { d ->
                         OutlinedButton(onClick = {
                             runCatching {
                                 ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -565,26 +568,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             if (expAdvanced) item {
-                SettingSection("Teljesítmény", expPerf, { expPerf = !expPerf }) {
-                    IntFieldRow("Whisper szálszám (2–8)", s.whisperThreads, 2..8) { s = s.copy(whisperThreads = it) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = s.keepModelWarm, onCheckedChange = { s = s.copy(keepModelWarm = it) })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Modell melegen tartása (ne töltse újra minden felvételnél)")
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IntFieldRow("Hangfájl megtartása újrafeldolgozáshoz (perc)", s.audioRetentionMin, 1..1440) { s = s.copy(audioRetentionMin = it) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Whisper a memóriában marad két felvétel között (gyorsabb)", modifier = Modifier.weight(1f))
+                            Switch(checked = s.keepModelWarm, onCheckedChange = { s = s.copy(keepModelWarm = it) })
+                        }
                     }
-                    IntFieldRow("Melegen tartás (perc)", s.warmMinutes, 1..60) { s = s.copy(warmMinutes = it) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = s.stagedDisplay, onCheckedChange = { s = s.copy(stagedDisplay = it) })
-                        Spacer(Modifier.width(8.dp))
-                        Text("Szakaszos megjelenítés (előbb a leirat, utána az összefoglaló)")
-                    }
-                    IntFieldRow("Felvétel-darab (mp)", s.whisperChunkSec, 10..120) { s = s.copy(whisperChunkSec = it) }
-                    IntFieldRow("Darab-átfedés (mp)", s.whisperOverlapSec, 0..10) { s = s.copy(whisperOverlapSec = it) }
-                    IntFieldRow("Összefoglaló-blokk (karakter)", s.summaryBlockChars, 1500..6000) { s = s.copy(summaryBlockChars = it) }
-                    IntFieldRow("Hang megtartása (perc)", s.audioRetentionMin, 1..1440) { s = s.copy(audioRetentionMin = it) }
-                    Text("A darabolás a hosszú felvételeknél számít; a default a mostani működés. " +
-                        "Több szál gyorsabb lehet, de melegedésnél kevesebb (4–5) stabilabb.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
             if (expAdvanced) item {
@@ -636,13 +627,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Mentés") }
             }
-            item {
+            if (expAdvanced) item {
                 OutlinedButton(
                     onClick = { confirmResetAll = true },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("💣 Összes adat törlése / Reset (001-ről indul)")
+                    Text("Összes adat törlése (a számozás 001-ről indul)")
                 }
             }
         }

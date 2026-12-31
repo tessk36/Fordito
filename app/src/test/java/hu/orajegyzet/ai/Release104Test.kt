@@ -322,7 +322,7 @@ class ModelInfoTest {
     @Test fun whisperPromptBuildsAndCaps() {
         assertEquals("", WhisperPrompt.build(""))
         val p = WhisperPrompt.build("Kovács Anna, ISO 27001; Kovács Anna\nkockázatelemzés", "IT audit")
-        assertEquals("Magyar nyelvű megbeszélés. Téma: IT audit. Nevek és szakszavak: Kovács Anna, ISO 27001, kockázatelemzés.", p)
+        assertEquals("Magyar nyelvű megbeszélés. IT audit. Kovács Anna, ISO 27001, kockázatelemzés.", p)
         assertTrue(WhisperPrompt.build(List(200) { "szó$it" }.joinToString(",")).length <= WhisperPrompt.MAX_CHARS)
     }
 }
