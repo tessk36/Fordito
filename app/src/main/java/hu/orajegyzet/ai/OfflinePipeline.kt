@@ -94,8 +94,8 @@ class OfflinePipeline(
 
         // 1.3: kötött szerkezet (döntések, feladatok, kockázatok…), mert ebben megmaradnak a nevek és a dátumok
         wordFixes = emptyMap()
-        val style = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(clean), check = true)
-        val text = if (style.engine == SummaryEngine.GEMMA) SummaryTidy.tidy(style.text) else style.text
+        val style = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.prepare(clean), check = true)
+        val text = if (style.engine == SummaryEngine.GEMMA) SummaryTidy.polish(SummaryTidy.tidy(style.text), clean) else style.text
         return NoteResult(SpellFix.annotate(transcript, wordFixes), text, notes, keywords, engine = style.engine, warning = style.warning)
     }
 
@@ -104,8 +104,8 @@ class OfflinePipeline(
 
     /** Teendők Gemmával: ugyanaz az ellenőrzött feladatlista, mint az összefoglalóban, táblázatban (1.4.4). */
     suspend fun gemmaActions(transcript: String): StyleResult {
-        val r = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.fixMishearings(transcript.trim()), check = true)
-        return if (r.engine == SummaryEngine.GEMMA) r.copy(text = SummaryTidy.actionTable(SummaryTidy.tidy(r.text))) else r
+        val r = gemmaStyle(SummaryStyles.DEFAULT, SummaryTidy.prepare(transcript), check = true)
+        return if (r.engine == SummaryEngine.GEMMA) r.copy(text = SummaryTidy.actionTable(SummaryTidy.polish(SummaryTidy.tidy(r.text), transcript))) else r
     }
 
     /** Stílusgombok offline összefoglalója (hosszú leiratnál blokkonként, map-reduce). */

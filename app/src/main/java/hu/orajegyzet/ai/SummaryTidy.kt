@@ -19,6 +19,66 @@ object SummaryTidy {
     /** „valamiről nem töltöttünk” = „nem döntöttünk” (gyakori Whisper-félrehallás); a leirat maga nem változik. */
     fun fixMishearings(text: String): String = MISHEARD.replace(text, "$1döntött")
 
+    private val WHO = Regex("(?<!\\p{L})([Kk]i)(tartja|csinálja|viszi|hozza|írja|intézi|vezeti|rendeli|fizeti|készíti|mutatja|szervezi)(?=[^.!?]*[.!?]\\s+(?:Ezt|Azt|Még)[^.!?]*nem (?:tudjuk|tudom|dőlt))")
+
+    /** A Gemmának szánt leirat: „és kitartja az előadást. Azt még nem tudjuk” → „és ki tartja …?”, és a vállalások mellett a beszélő neve (1.4.7). */
+    fun prepare(text: String): String = Speakers.annotate(WHO.replace(fixMishearings(text.trim()), "$1 $2"))
+
+    private val NOT_DECIDED = Regex("nem (?:született |hoztak )?dönt|későbbre halaszt|nincs döntés", RegexOption.IGNORE_CASE)
+    private val EMPTY_QUESTION = Regex("visszatér|helyzetben|döntés|alkalommal", RegexOption.IGNORE_CASE)
+
+    /** Utolsó simítás (1.4.7): harmadik személy, a „nem döntöttek” nem döntés, az értelmetlen kérdés kimarad. */
+    fun polish(text: String, source: String): String {
+        var out = text
+        for (t in tasks(out)) out = out.replace(t.line, t.line.replace(t.task, Speakers.thirdPerson(t.task)))
+        for (l in section(out, "Döntések")) if (NOT_DECIDED.containsMatchIn(l)) out = removeLine(out, l)
+        val known = stems(source)
+        for (l in section(out, "Nyitott kérdések")) {
+            val subject = Regex("Melyik (\\p{L}{4,})").find(l)?.groupValues?.get(1)
+            if (EMPTY_QUESTION.containsMatchIn(l) || (subject != null && subject.lowercase().take(5) !in known)) out = removeLine(out, l)
+        }
+        return dropEmptySections(out)
+    }
+
+    private fun dropEmptySections(text: String): String {
+        val lines = text.lines()
+        return lines.filterIndexed { i, l ->
+            val h = HEADER.find(l)
+            h == null || h.groupValues[2].isNotBlank() || (i + 1 < lines.size && lines.drop(i + 1).firstOrNull { it.isNotBlank() }?.let { HEADER.find(it) == null } == true)
+        }.joinToString("\n")
+    }
+
+    private fun body(text: String, title: String): List<String> {
+        val inline = text.lines().firstNotNullOfOrNull { l -> HEADER.find(l)?.takeIf { it.groupValues[1].trim(' ', ':').equals(title, true) }?.groupValues?.get(2)?.trim()?.ifBlank { null } }
+        return listOfNotNull(inline) + section(text, title).map { it.trim().removePrefix("*").removePrefix("-").trim() }
+    }
+
+    /** Vezetői összefoglaló az ellenőrzött összefoglalóból, új modellfutás nélkül. */
+    fun executive(text: String): String = buildList {
+        add("**Lényeg:** " + body(text, "Lényeg").joinToString(" "))
+        add("**Döntések:**"); addAll(body(text, "Döntések").ifEmpty { listOf("nem született döntés") }.map { "* $it" })
+        add("**Kockázatok, nyitott kérdések:**")
+        addAll((body(text, "Kockázatok") + body(text, "Nyitott kérdések")).ifEmpty { listOf("nincs") }.map { "* $it" })
+        body(text, "Következő megbeszélés").takeIf { it.isNotEmpty() }?.let { add("**Következő megbeszélés:** " + it.joinToString(" ")) }
+    }.joinToString("\n")
+
+    /** A jegyzőkönyv szövege a modellé, de a határozat, a felelős és a nyitott kérdés az ellenőrzött összefoglalóból jön. */
+    fun minutes(model: String, checked: String): String {
+        val cut = model.lines().indexOfFirst { l -> HEADER.find(l)?.groupValues?.get(1)?.let { it.startsWith("Határozat", true) || it.startsWith("Felelős", true) } == true }
+        val head = if (cut < 0) model.trim() else model.lines().take(cut).joinToString("\n").trim()
+        return buildList {
+            add(head)
+            add("**Határozatok:**"); addAll(body(checked, "Döntések").mapIndexed { i, d -> "${i + 1}. $d" }.ifEmpty { listOf("nem született határozat") })
+            add("**Felelősök és határidők:**")
+            addAll(tasks(checked).map { t ->
+                val due = t.line.substringAfterLast(" – ", "").trim().ifBlank { "nincs határidő" }
+                "* ${t.person}: ${t.task.trim()} – $due"
+            })
+            body(checked, "Nyitott kérdések").takeIf { it.isNotEmpty() }?.let { q -> add("**Nyitott kérdések:**"); addAll(q.map { "* $it" }) }
+            body(checked, "Következő megbeszélés").takeIf { it.isNotEmpty() }?.let { add("**Következő megbeszélés:** " + it.joinToString(" ")) }
+        }.joinToString("\n")
+    }
+
     private class Section(val title: String, val inline: String, val lines: MutableList<String>)
 
     private fun stems(s: String) = WORD.findAll(s.lowercase()).map { it.value }.filter { it.length >= 3 }.map { it.take(5) }.toSet()

@@ -63,10 +63,16 @@ class StyleWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             var warning: String? = null
             var text: String? = null
             var engine = SummaryEngine.EXTRACTIVE
-            when (plan.summary) {
+            // 1.4.7: a feladatok, döntések és nyitott kérdések minden gombnál az ellenőrzött összefoglalóból jönnek
+            val tidy = hu.orajegyzet.ai.SummaryTidy
+            val checked = note.summary.takeIf { tidy.tasks(it).isNotEmpty() && note.summaryEngine in listOf(SummaryEngine.GEMMA, SummaryEngine.GEMINI) }
+            if (checked != null && (style == SummaryStyles.Style.ACTIONS || style == SummaryStyles.Style.EXECUTIVE)) {
+                text = if (style == SummaryStyles.Style.ACTIONS) tidy.actionTable(checked) else tidy.executive(checked)
+                engine = note.summaryEngine!!
+            } else when (plan.summary) {
                 EngineRouting.Step.GEMINI -> try {
                     StyleJobs.set(noteId, StyleJobs.State(type, "Gemini dolgozik…", true))
-                    text = GeminiPipeline(s.geminiApiKey, s.geminiModel).generateFreeText(instruction, source)
+                    text = GeminiPipeline(s.geminiApiKey, s.geminiModel).generateFreeText(instruction, tidy.prepare(source))
                     engine = SummaryEngine.GEMINI
                 } catch (e: CancellationException) {
                     throw e
@@ -80,11 +86,12 @@ class StyleWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             if (text == null) {
                 val st = OfflinePipeline(ctx, useGemma = s.useGemma, summaryBlockChars = s.summaryBlockChars,
                     onProgress = { p -> StyleJobs.set(noteId, StyleJobs.State(type, "$p …", true)) }
-                ).let { if (style == SummaryStyles.Style.ACTIONS) it.gemmaActions(source) else it.gemmaStyle(instruction, source) }
+                ).let { if (style == SummaryStyles.Style.ACTIONS) it.gemmaActions(source) else it.gemmaStyle(instruction, tidy.prepare(source)) }
                 text = st.text
                 engine = st.engine
                 warning = listOfNotNull(warning, st.warning).joinToString(" ").ifBlank { null }
             }
+            if (checked != null && style == SummaryStyles.Style.MINUTES && engine != SummaryEngine.EXTRACTIVE) text = tidy.minutes(text, checked)
             val title = "$type · ${SummaryEngine.label(engine)}"
             if (OfflinePipeline.echoesPrompt(text, instruction)) {
                 StyleJobs.set(noteId, StyleJobs.State(title, "Az összefoglaló nem sikerült, próbáld újra.", false))

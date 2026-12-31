@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.7 teszt (versionCode 36) – Egy ellenőrzött lista minden gombhoz
+
+- **Teendők, Vezetői, Jegyzőkönyv:** a feladat, a döntés és a nyitott kérdés az ellenőrzött összefoglalóból jön, így nem térnek el egymástól. A Teendők és a Vezetői azonnal kész.
+- **Ki vállalta:** a „Jó, kérek egy ajánlatot” mondathoz a megszólításból („Dani, mi a helyzet?”) kerül a név.
+- Értelmetlen nyitott kérdés és „nem döntöttek” típusú döntés kimarad; a feladat harmadik személyben áll; „kitartja az előadást. Azt még nem tudjuk” → „ki tartja”.
+
 ## 1.4.6 teszt (versionCode 35) – Szokatlan szavak
 
 - **Létező, de oda nem illő szavak:** az app a megbeszélések szókincséből (kb. 770 szótő, 12 szakterület) keres hasonló szót, és a Gemma a mondat alapján választ („erőkészületekről” → „előkészületekről”). Az eredeti szó megmarad, a javaslat zárójelben áll mögötte.

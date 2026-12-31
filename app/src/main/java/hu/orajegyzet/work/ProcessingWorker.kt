@@ -287,10 +287,10 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         if (r.transcript.isBlank()) return r
         val text = runCatching {
             GeminiPipeline(s.geminiApiKey, s.geminiModel).generateFreeText(hu.orajegyzet.ai.SummaryStyles.DEFAULT,
-                hu.orajegyzet.ai.SummaryTidy.fixMishearings(hu.orajegyzet.ai.SpellFix.resolved(r.transcript)))
+                hu.orajegyzet.ai.SummaryTidy.prepare(hu.orajegyzet.ai.SpellFix.resolved(r.transcript)))
         }.onFailure { Log.w("FuleloAI", "kötött Gemini-összefoglaló: ${it.message}") }.getOrNull()
         if (text.isNullOrBlank()) return r
-        return r.copy(summary = hu.orajegyzet.ai.SummaryTidy.tidy(text.trim()), structured = "", keywords = emptyList())
+        return r.copy(summary = hu.orajegyzet.ai.SummaryTidy.polish(hu.orajegyzet.ai.SummaryTidy.tidy(text.trim()), r.transcript), structured = "", keywords = emptyList())
     }
 
     private fun transcriptOnly(transcript: String) = NoteResult(transcript, "", "", emptyList())
