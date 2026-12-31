@@ -29,6 +29,8 @@ jobs:
       - name: Tesztek
         run: bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
       - name: APK
+        env:
+          TESZT_KEYSTORE: /home/runner/.android/debug.keystore
         run: bash ./gradlew --no-daemon --stacktrace :app:assembleDebug
       - name: APK ellenőrzése (gyorsító utasítások, azonosító, aláírás)
         run: |
@@ -36,7 +38,10 @@ jobs:
           ls -l "$APK"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/aapt2" dump badging "$APK" | grep -E "^package|^application-label:"
-          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          GOT=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 "SHA-256 digest" | sed 's/.*: //')
+          WANT=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -m1 "SHA256:" | sed 's/.*SHA256: //; s/://g' | tr 'A-F' 'a-f')
+          echo "aláírás: $GOT, tesztkulcs: $WANT"
+          [ "$GOT" = "$WANT" ]
           unzip -oq "$APK" 'lib/arm64-v8a/*' -d /tmp/apk
           ls -l /tmp/apk/lib/arm64-v8a
           OD=$(ls "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump | tail -1)

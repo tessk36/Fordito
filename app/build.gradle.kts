@@ -22,6 +22,13 @@ android {
     }
 
     signingConfigs {
+        // Állandó tesztkulcs a GitHub-fordításhoz, hogy az új APK frissíteni tudja a korábbit
+        System.getenv("TESZT_KEYSTORE")?.let { ks ->
+            getByName("debug") {
+                storeFile = file(ks); storePassword = "android"
+                keyAlias = "androiddebugkey"; keyPassword = "android"
+            }
+        }
         create("release") {
             val p = project.properties
             val ksPath = (p["ORAJEGYZET_KEYSTORE"] as String?) ?: System.getenv("ORAJEGYZET_KEYSTORE") ?: "release.jks"
