@@ -94,8 +94,8 @@ object WhisperPrompt {
     fun build(glossary: String, subject: String = ""): String {
         val terms = glossary.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val parts = mutableListOf<String>()
-        if (subject.isNotBlank()) parts += "Téma: ${subject.trim()}."
-        if (terms.isNotEmpty()) parts += "Nevek és szakszavak: ${terms.joinToString(", ")}."
+        if (subject.isNotBlank()) parts += "${subject.trim()}."
+        if (terms.isNotEmpty()) parts += "${terms.joinToString(", ")}."
         if (parts.isEmpty()) return ""
         return ("Magyar nyelvű megbeszélés. " + parts.joinToString(" ")).take(MAX_CHARS)
     }

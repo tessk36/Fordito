@@ -94,7 +94,8 @@ class OfflinePipeline(
 
         // 1.3: kötött szerkezet (döntések, feladatok, kockázatok…), mert ebben megmaradnak a nevek és a dátumok
         val style = gemmaStyle(SummaryStyles.DEFAULT, clean)
-        return NoteResult(transcript, style.text, notes, keywords, engine = style.engine, warning = style.warning)
+        val text = if (style.engine == SummaryEngine.GEMMA) SummaryTidy.tidy(style.text) else style.text
+        return NoteResult(transcript, text, notes, keywords, engine = style.engine, warning = style.warning)
     }
 
     /** Stílusgomb / blokkos összefoglaló eredménye. */

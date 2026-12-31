@@ -30,18 +30,21 @@ object SummaryStyles {
         "\n\nSzabályok: kizárólag a szövegben szereplő tényeket használd; ne találj ki nevet, dátumot vagy számot. " +
             "A neveket, dátumokat, időpontokat és összegeket pontosan vedd át; a felelőst mindig névvel írd. " +
             "Ha egy időpont módosult, az újat add meg. Rövid, egyszerű, nyelvtanilag hibátlan magyar mondatokat írj. " +
-            "A leirat gépi: az értelmetlen vagy félbeszakadt szavakat ne vedd át. " +
+            "A leirat gépi: az értelmetlen vagy félbeszakadt szavakat ne vedd át, " +
+            "a nyilvánvalóan félrehallott szót a mondat értelme szerint javítsd. " +
             "Magyarul válaszolj, bevezető és záró megjegyzés nélkül, pontosan a megadott szerkezetben."
 
     /** A felvételek alapértelmezett összefoglalója (1.3). */
     val DEFAULT: String = """
         Tömör emlékeztetőt írj a leiratból, pontosan ezzel a szerkezettel:
-        **Lényeg:** 1–2 teljes mondat arról, miről volt szó.
-        **Döntések:** felsorolás, a hozzájuk tartozó dátummal, időponttal vagy összeggel.
-        **Feladatok:** felsorolás „név: feladat – határidő” formában.
-        **Kockázatok:** felsorolás.
-        **Nyitott kérdések:** amiről szó volt, de nem született döntés.
-        **További adatok:** egyéb fontos létszámok, összegek, időpontok.
+        **Lényeg:** 1–2 teljes mondat, amely néven nevezi a tárgyalt témákat és a legfontosabb eredményt.
+        **Döntések:** csak amiben a résztvevők megállapodtak, vagy ami megváltozott, dátummal és okkal. Ha valaki elvállalt valamit, az nem döntés, hanem feladat.
+        **Feladatok:** MINDEN vállalás felsorolva „név: feladat – határidő” formában. Menj végig a szövegben szereplő összes néven, senkit ne hagyj ki. Az ismétlődő teendő (például napi jelentés) is feladat.
+        **Kockázatok:** ami késést vagy gondot okozhat.
+        **Nyitott kérdések:** amiről szó volt, de nem döntöttek róla; írd le, pontosan miről.
+        **További adatok:** a következő megbeszélés időpontja, egyéb fontos létszám vagy összeg.
+        Ugyanaz a tétel csak egy részben szerepeljen.
+        A felvételről, a tesztelésről és a felolvasásról szóló mellékbeszélgetést hagyd ki.
         Amelyik részhez a szövegben nincs adat, azt teljesen hagyd ki.
     """.trimIndent() + RULES
 

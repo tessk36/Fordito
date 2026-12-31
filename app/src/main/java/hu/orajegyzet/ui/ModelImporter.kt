@@ -1,5 +1,6 @@
 package hu.orajegyzet.ui
 
+import hu.orajegyzet.ai.GemmaMode
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -65,50 +66,57 @@ object ModelImporter {
 
     /** Egy sikeres próba eredménye. */
     private data class Probe(
-        val answer: String, val loadSeconds: Double, val answerSeconds: Double, val backend: String, val precise: Boolean
+        val answer: String, val loadSeconds: Double, val answerSeconds: Double, val backend: String, val mode: GemmaMode
     )
 
     /**
      * Próbakérdés (1.3): csak értelmes magyar válasz számít sikernek. Ha a gyors GPU-számolás halandzsát ad,
-     * a pontosabb (32 bites) számolással is megpróbálja.
+     * a pontosabb számolást, az új GPU-eljárást, végül a processzort is megpróbálja (1.3.1).
      */
-    private fun probe(ctx: Context, f: File, preciseFirst: Boolean): Probe {
+    private fun probe(ctx: Context, f: File, first: GemmaMode, onStep: (String) -> Unit): Probe {
         val reasons = mutableListOf<String>()
-        for (precise in listOf(preciseFirst, !preciseFirst)) {
-            val name = if (precise) "pontosabb számolás" else "gyors számolás"
-            val session = try {
-                GemmaSession.open(ctx, f, precise = precise)
-            } catch (t: hu.orajegyzet.ai.GemmaTimeoutException) {
-                throw t
-            } catch (t: Throwable) {
-                reasons += "$name: ${t.message ?: t.javaClass.simpleName}"
-                continue
-            }
+        // Ha egy mód natív hibával kiléptette az appot, a jelölő megmarad, és ezt a módot legközelebb kihagyjuk.
+        val running = File(modelsDir(ctx), "gemma.probing")
+        val key = { m: GemmaMode -> "${m.name} ${f.length()}" }
+        val crashed = File(modelsDir(ctx), "gemma.crashed")
+        if (running.exists()) { crashed.appendText(running.readText() + "\n"); running.delete() }
+        val skip = if (crashed.exists()) crashed.readLines().toSet() else emptySet()
+        val modes = (listOf(first) + GemmaMode.entries).distinct()
+        for ((i, mode) in modes.withIndex()) {
+            if (key(mode) in skip) { reasons += "${mode.label}: korábban kiléptette az appot, kihagyva"; continue }
+            onStep("Gemma próba ${i + 1}/${modes.size}: ${mode.label}…")
+            running.writeText(key(mode))
             try {
-                val t0 = System.currentTimeMillis()
-                val answer = session.generate(hu.orajegyzet.ai.GemmaCheck.PROMPT, 240_000L, maxOutputTokens = 80)
-                if (hu.orajegyzet.ai.GemmaCheck.answerOk(answer)) {
-                    return Probe(answer, session.loadMillis / 1000.0, (System.currentTimeMillis() - t0) / 1000.0,
-                        session.backendLabel, precise)
+                val session = GemmaSession.open(ctx, f, mode = mode)
+                try {
+                    val t0 = System.currentTimeMillis()
+                    val answer = session.generate(hu.orajegyzet.ai.GemmaCheck.PROMPT, 180_000L, maxOutputTokens = 80)
+                    if (hu.orajegyzet.ai.GemmaCheck.answerOk(answer)) {
+                        return Probe(answer, session.loadMillis / 1000.0, (System.currentTimeMillis() - t0) / 1000.0,
+                            session.backendLabel, mode)
+                    }
+                    reasons += "${mode.label}: értelmetlen válasz („${answer.take(25)}…”)"
+                } finally {
+                    session.closeAndWait()
                 }
-                reasons += "$name (${session.backendLabel}): értelmetlen válasz („${answer.take(40)}…”)"
             } catch (t: hu.orajegyzet.ai.GemmaTimeoutException) {
-                throw t
+                // A beragadt motor memóriát foglal, mellette új betöltés nem indítható biztonságosan.
+                throw hu.orajegyzet.ai.GemmaTimeoutException((reasons + "${mode.label}: ${t.message}").joinToString(" | "))
             } catch (t: Throwable) {
-                reasons += "$name: ${t.message ?: t.javaClass.simpleName}"
+                reasons += "${mode.label}: ${t.message ?: t.javaClass.simpleName}"
             } finally {
-                session.closeAndWait()
+                running.delete()
             }
         }
         throw IllegalStateException(reasons.joinToString(" | "))
     }
 
     /** Modell teszt: betöltés + egy rövid magyar kérdés, időméréssel. Hibánál érthető kivételt dob. */
-    fun testGemma(ctx: Context): GemmaTestResult {
+    fun testGemma(ctx: Context, onStep: (String) -> Unit = {}): GemmaTestResult {
         val f = GemmaModel.file(ctx) ?: error("Nincs futtatható Gemma-modell telepítve.")
         try {
-            val p = probe(ctx, f, preciseFirst = GemmaModel.isPrecise(ctx))
-            GemmaModel.setPrecise(ctx, p.precise)
+            val p = probe(ctx, f, GemmaModel.mode(ctx), onStep)
+            GemmaModel.setMode(ctx, p.mode)
             return GemmaTestResult(p.answer, p.loadSeconds, p.answerSeconds, p.backend)
         } catch (t: Throwable) {
             throw IllegalStateException("Ez a Gemma nem használható ezen a telefonon. ${t.message ?: t.javaClass.simpleName}", t)
@@ -149,7 +157,7 @@ object ModelImporter {
      * Gemma importálása. Hibánál kivételt dob, magyar, felhasználónak szóló üzenettel.
      * Siker esetén próbabetöltést is végez (GPU, hiba esetén CPU; rövid prompt).
      */
-    fun importGemma(ctx: Context, uri: Uri): GemmaImportResult {
+    fun importGemma(ctx: Context, uri: Uri, onStep: (String) -> Unit = {}): GemmaImportResult {
         var originalName = "gemma"
         var declaredSize = -1L
         ctx.contentResolver.query(uri, null, null, null, null)?.use {
@@ -215,7 +223,7 @@ object ModelImporter {
         }
 
         val probe = try {
-            probe(ctx, candidate, preciseFirst = false)
+            probe(ctx, candidate, GemmaMode.FAST, onStep)
         } catch (t: Throwable) {
             val reason = "Ok: ${t.message ?: t.javaClass.simpleName}"
             if (hadModel) {
@@ -232,7 +240,7 @@ object ModelImporter {
             throw IllegalStateException("Ez a Gemma nem használható ezen a telefonon, ezért nem telepítettem. $reason", t)
         }
         activate()
-        GemmaModel.setPrecise(ctx, probe.precise)
+        GemmaModel.setMode(ctx, probe.mode)
 
         return GemmaImportResult(originalName, target.length(), probe.loadSeconds, probe.backend)
     }
