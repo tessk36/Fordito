@@ -36,8 +36,12 @@ class AudioCleanupWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
          *  a megadott percnél régebbiek, törli (ha a késleltetett worker kimaradt). */
         fun sweep(ctx: Context, minutes: Int = DEFAULT_MIN.toInt()) {
             val cutoff = System.currentTimeMillis() - minutes.coerceAtLeast(1) * 60_000L
-            ctx.filesDir.listFiles { f -> f.name.startsWith("rec_") && f.name.endsWith(".m4a") }
+            ctx.filesDir.listFiles { f -> f.name.startsWith("rec_") && (f.name.endsWith(".m4a") || f.name.endsWith(".wav")) }
                 ?.forEach { f -> if (f.lastModified() < cutoff) runCatching { f.delete() } }
+            // 1.4: be nem fejezett élő átírás nyers hangja legfeljebb két napig marad
+            val old = System.currentTimeMillis() - 48 * 3_600_000L
+            ctx.filesDir.listFiles { f -> f.name.startsWith("live_") }
+                ?.forEach { f -> if (f.lastModified() < old) runCatching { f.delete() } }
         }
     }
 }

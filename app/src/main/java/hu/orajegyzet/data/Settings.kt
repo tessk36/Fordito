@@ -92,6 +92,7 @@ data class AppSettings(
     val keepModelWarm: Boolean = true,      // a Whisper modellt ne töltse újra minden felvételnél
     val warmMinutes: Int = 5,               // meddig maradjon "melegen" a modell (perc)
     val stagedDisplay: Boolean = true,      // előbb a leirat, az összefoglaló utólag
+    val liveTranscript: Boolean = true,     // 1.4: a leirat már felvétel közben készül
     val whisperChunkSec: Int = 30,          // felvétel-darab hossza (mp) – hosszú felvételhez
     val whisperOverlapSec: Int = 2,         // átfedés a darabok közt (mp)
     val summaryBlockChars: Int = 2000,      // Gemma összefoglaló-blokk mérete (karakter)
@@ -127,6 +128,7 @@ object Settings {
     private val WARM = booleanPreferencesKey("keep_warm")
     private val WARM_MIN = intPreferencesKey("warm_min")
     private val STAGED = booleanPreferencesKey("staged")
+    private val LIVE = booleanPreferencesKey("live_transcript")
     private val CHUNK = intPreferencesKey("chunk_sec")
     private val OVERLAP = intPreferencesKey("overlap_sec")
     private val SUMBLOCK = intPreferencesKey("sum_block")
@@ -187,6 +189,7 @@ object Settings {
             keepModelWarm = p[WARM] ?: true,
             warmMinutes = p[WARM_MIN] ?: 5,
             stagedDisplay = p[STAGED] ?: true,
+            liveTranscript = p[LIVE] ?: true,
             whisperChunkSec = p[CHUNK] ?: 30,
             whisperOverlapSec = p[OVERLAP] ?: 2,
             summaryBlockChars = p[SUMBLOCK] ?: 2000,
@@ -277,6 +280,7 @@ object Settings {
             p[PROC_MODE] = s.procMode.name; p[SUMMARY_ON] = s.summaryEnabled
             p[USE_GEMMA] = s.useGemma
             p[THREADS] = s.whisperThreads; p[WARM] = s.keepModelWarm; p[WARM_MIN] = s.warmMinutes
+            p[LIVE] = s.liveTranscript
             p[STAGED] = s.stagedDisplay; p[CHUNK] = s.whisperChunkSec; p[OVERLAP] = s.whisperOverlapSec
             p[SUMBLOCK] = s.summaryBlockChars; p[AUDIORET] = s.audioRetentionMin
             encGkey?.let { p[GKEY] = it }

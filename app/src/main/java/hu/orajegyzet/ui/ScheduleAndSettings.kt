@@ -330,7 +330,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                         if (s.procMode != hu.orajegyzet.data.ProcessingMode.ONLINE) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Pontosabb leirat (kb. 1,5–2× lassabb)", modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Leirat már felvétel közben")
+                                    Text("Leállítás után alig kell várni; többet merít.", fontSize = 12.sp)
+                                }
+                                Switch(checked = s.liveTranscript, onCheckedChange = { s = s.copy(liveTranscript = it) })
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (s.liveTranscript) "Pontosabb leirat (csak hangfájlból újrafeldolgozásnál)"
+                                    else "Pontosabb leirat (kb. 1,5–2× lassabb)", modifier = Modifier.weight(1f))
                                 Switch(checked = s.whisperAccurate, onCheckedChange = { s = s.copy(whisperAccurate = it) })
                             }
                             OutlinedTextField(

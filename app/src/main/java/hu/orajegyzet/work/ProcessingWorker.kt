@@ -147,7 +147,10 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
 
         // 1.1.4: Whisper-szótár (téma + nevek, szakszavak) és pontosabb mód
         val whisperPrompt = WhisperPrompt.build(settings.whisperGlossary, note.subject)
-        val transcribeTimeout = (if (settings.whisperAccurate) 60 else 30) * 60_000L
+        // 1.4: a korlát a felvétel hosszához igazodik (a fix 30 perc a hosszú megbeszélést megszakította)
+        val audioSec = audio?.let { it.length() / (if (it.name.endsWith(".wav")) 32_000 else 8_000) } ?: 0L
+        val transcribeTimeout = maxOf(30 * 60_000L, audioSec * 1000 * (if (settings.whisperAccurate) 6 else 4))
+        val liveStarted = hu.orajegyzet.rec.LiveTranscriber.pcmFile(applicationContext, noteId).length() > 0
 
         return try {
             val r = if (online && audio != null && audio.exists()) {
@@ -178,11 +181,13 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     settings.whisperChunkSec, settings.whisperOverlapSec, step,
                     whisperPrompt = whisperPrompt, whisperAccurate = settings.whisperAccurate)
                 val transcript = withTimeout(transcribeTimeout) {
-                    pipeline.transcribeOnly(audio.absolutePath) { partial ->
+                    val partialSaver: suspend (String) -> Unit = { partial ->
                         if (settings.stagedDisplay) dao.update(note.copy(status = NoteStatus.PROCESSING, transcript = partial,
                             processedOnline = false, summary = "(leirat készül…)", error = "",
                             progress = lastStep))
                     }
+                    if (liveStarted) pipeline.finishLive(noteId, partialSaver)
+                    else pipeline.transcribeOnly(audio.absolutePath, partialSaver)
                 }
                 if (!settings.summaryEnabled) transcriptOnly(transcript) else {
                     dao.update(note.copy(status = NoteStatus.PROCESSING, transcript = transcript,
@@ -225,6 +230,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 )
             )
 
+            hu.orajegyzet.rec.LiveTranscriber.delete(applicationContext, noteId)
             // Kinyert döntések és feladatok mentése az aktív projekthez
             saveExtracted(db, note, r)
             if (r.warning == WAITING) enqueueWhenOnline(applicationContext, noteId, true, settings.wifiOnly)

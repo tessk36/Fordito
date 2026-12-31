@@ -134,7 +134,7 @@ class OfflinePipeline(
             Log.w("FuleloAI", "summary engine=EXTRACTIVE reason=$why")
             StyleResult(Extractive.summarize(clean, 8), SummaryEngine.EXTRACTIVE, why)
         }
-        releaseWarmWhisper()
+        releaseWarmWhisper()   // megvárja a futó átírást
         System.gc()
         val deadline = System.currentTimeMillis() + TOTAL_SUMMARY_MS
         val session = try {
@@ -372,6 +372,41 @@ class OfflinePipeline(
         return currentText.trim()
     }
 
+    /** Egyetlen nyers hangdarab (16 kHz, 16 bit, mono) átírása (1.4). */
+    suspend fun transcribePiece(pcm: ByteArray): String {
+        val model = File(ctx.filesDir, "models/whisper.bin")
+        check(model.length() > 0) { "Nincs offline beszédfelismerő modell: importáld a Whisper modellt (Beállítások → Modellek)." }
+        val wav = File(ctx.cacheDir, "chunk_${System.nanoTime()}.wav")
+        try {
+            writeWav(wav, pcm, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
+            return transcribeWhisper(wav, model.absolutePath)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw RuntimeException("[Whisper] ${e.message}", e)
+        } finally {
+            wav.delete()
+        }
+    }
+
+    /** A felvétel közben megkezdett átírás befejezése a hátralékkal (1.4). */
+    suspend fun finishLive(noteId: Long, onPartial: (suspend (String) -> Unit)? = null): String {
+        val live = hu.orajegyzet.rec.LiveTranscriber
+        onProgress?.invoke("Leirat: utolsó darab (Whisper)")
+        live.finish(noteId)
+        val pcm = live.pcmFile(ctx, noteId)
+        val total = pcm.length().coerceAtLeast(1)
+        val start = live.load(ctx, noteId)
+        val end = LiveChunker.run(start, { total }, { p, n -> live.readAt(pcm, p, n) }, finished = { true }, stop = { false }, idle = {},
+            transcribe = { transcribePiece(it) },
+            onState = { st ->
+                live.save(ctx, noteId, st)
+                onProgress?.invoke("Leirat: ${(st.pos * 100 / total).coerceIn(0, 99)}% (Whisper)")
+                onPartial?.invoke(st.text)
+            })
+        return end.text.trim()
+    }
+
     private fun readFully(ins: InputStream, buf: ByteArray): Int {
         var off = 0
         while (off < buf.size) {
@@ -559,11 +594,16 @@ class OfflinePipeline(
         private const val TOTAL_SUMMARY_MS = 10 * 60_000L
 
         /** A meleg Whisper-példány elengedése (pl. a Gemma betöltése előtt, memória miatt). */
-        fun releaseWarmWhisper() {
+        suspend fun releaseWarmWhisper() {
             releaseJob?.cancel(); releaseJob = null
-            runCatching { warmWhisper?.cleanup() }
-            warmWhisper = null; warmModelPath = null
+            // 1.4: a zár nélkül egy épp futó (élő) átírás alól lőné ki a modellt
+            warmMutex.withLock {
+                runCatching { warmWhisper?.cleanup() }
+                warmWhisper = null; warmModelPath = null
+            }
         }
+
+        val gemmaBusy: Boolean get() = gemmaMutex.isLocked
 
         /**
          * A szöveg mondathatáron vágott, legfeljebb [maxChars] hosszú blokkokra bontása.

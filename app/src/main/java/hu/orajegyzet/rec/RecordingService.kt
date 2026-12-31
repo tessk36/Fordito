@@ -39,6 +39,8 @@ import java.time.LocalTime
 class RecordingService : Service() {
 
     private var recorder: MediaRecorder? = null
+    private var pcmRecorder: PcmRecorder? = null
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var noteId: Long = -1
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -50,7 +52,7 @@ class RecordingService : Service() {
         when (intent?.action) {
             ACTION_STOP -> { stopAndProcess(); return START_NOT_STICKY }
             ACTION_START -> {
-                if (isStarting || isRecordingActive || recorder != null) {
+                if (isStarting || isRecordingActive || recorder != null || pcmRecorder != null) {
                     return START_NOT_STICKY
                 }
                 val lessonId = intent.getLongExtra("lessonId", -1).takeIf { it >= 0 }
@@ -90,7 +92,8 @@ class RecordingService : Service() {
 
                 val l = lessonId?.let { db.lessonDao().byId(it) }
                 val subject = (title?.takeIf { it.isNotBlank() } ?: l?.subject ?: "Felvétel")
-                val endMin = l?.endMin ?: (nowMin + DEFAULT_MAX_MIN)
+                val endMin = l?.endMin ?: (nowMin + DEFAULT_MAX_MIN).coerceAtMost(24 * 60 - 1)
+                val settings = hu.orajegyzet.data.Settings.get(this@RecordingService)
 
                 val existingToday = db.noteDao().allOnDate(todayStr)
                 val docCode = NoteCodeGenerator.generate(
@@ -121,6 +124,8 @@ class RecordingService : Service() {
                     isRecordingActive = true
                     recordingStartMillis = System.currentTimeMillis()
 
+                    // 1.4: élő átíráshoz nyers hang is kell; ha ez a felvevő nem indul, marad a régi
+                    if (!startPcm(newNoteId, file, settings, subject)) {
                     val mr = (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this@RecordingService) else @Suppress("DEPRECATION") MediaRecorder()).apply {
                         setAudioSource(MediaRecorder.AudioSource.MIC)
                         setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -133,12 +138,14 @@ class RecordingService : Service() {
                         start()
                     }
                     recorder = mr
+                    }
 
                     val notif = buildNotification(subject)
                     val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                     nm.notify(NOTIF_ID, notif)
 
-                    val remainingMin = ((endMin - nowMin).coerceIn(1, 90)) + 2
+                    val remainingMin = if (l == null) DEFAULT_MAX_MIN else (endMin - nowMin).coerceIn(1, 90) + 2
+                    if (l == null) handler.postDelayed(endWarning, (remainingMin - 10) * 60_000L)
                     handler.postDelayed(safetyStop, remainingMin * 60_000L)
                 }
             } catch (e: Exception) {
@@ -158,6 +165,34 @@ class RecordingService : Service() {
         }
     }
 
+    private fun startPcm(noteId: Long, file: File, s: hu.orajegyzet.data.AppSettings, subject: String): Boolean {
+        val whisper = File(filesDir, "models/whisper.bin").length() > 0
+        if (!s.liveTranscript || !whisper || s.procMode == hu.orajegyzet.data.ProcessingMode.ONLINE) return false
+        val pcm = LiveTranscriber.pcmFile(this, noteId)
+        return try {
+            val r = PcmRecorder(pcm, file) { handler.post { stopAndProcess() } }
+            r.start()
+            pcmRecorder = r
+            // kikapcsolt képernyőnél is fusson az átírás
+            wakeLock = getSystemService(android.os.PowerManager::class.java)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "AssiSten:felvetel")
+                .apply { setReferenceCounted(false); acquire((DEFAULT_MAX_MIN + 5) * 60_000L) }
+            LiveTranscriber.start(applicationContext, (applicationContext as App).appScope, noteId, s, subject) { r.bytes }
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("FuleloAI", "az új felvevő nem indult, a régi lép be: ${e.message}")
+            pcm.delete()
+            false
+        }
+    }
+
+    private val endWarning = Runnable {
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ID + 1,
+            Notification.Builder(this, App.CH_DONE).setSmallIcon(R.drawable.ic_stat_note)
+                .setContentTitle("A felvétel 10 perc múlva leáll")
+                .setContentText("Egy felvétel legfeljebb 3 óra lehet. Utána indíthatsz újat.").setAutoCancel(true).build())
+    }
+
     private fun buildNotification(subject: String): Notification {
         val stopPi = PendingIntent.getService(
             this, 1, Intent(this, RecordingService::class.java).setAction(ACTION_STOP),
@@ -170,7 +205,7 @@ class RecordingService : Service() {
         return Notification.Builder(this, App.CH_REC)
             .setSmallIcon(R.drawable.ic_stat_note)
             .setContentTitle("Felvétel: $subject")
-            .setContentText("Kicsengetéskor automatikusan leáll")
+            .setContentText("Koppints a megnyitáshoz")
             .setContentIntent(openPi)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Leállítás", stopPi).build())
@@ -180,7 +215,9 @@ class RecordingService : Service() {
     private fun stopAndProcess() {
         val active = isRecordingActive
         isRecordingActive = false
-        handler.removeCallbacks(safetyStop)
+        handler.removeCallbacks(safetyStop); handler.removeCallbacks(endWarning)
+        val pr = pcmRecorder; pcmRecorder = null
+        runCatching { wakeLock?.release() }; wakeLock = null
         try { recorder?.stop() } catch (_: Exception) {}
         recorder?.release(); recorder = null
         val id = noteId
@@ -189,7 +226,14 @@ class RecordingService : Service() {
         (applicationContext as App).appScope.launch {
             if (id >= 0 && active) {
                 val dao = Db.get(ctx).noteDao()
-                dao.byId(id)?.let { dao.update(it.copy(status = NoteStatus.QUEUED)) }
+                val m4aOk = withContext(Dispatchers.IO) { pr?.stop() } ?: true
+                val now = LocalTime.now()
+                dao.byId(id)?.let {
+                    // sérült M4A helyett a nyers hangból készül WAV, így a felvétel semmiképp sem vész el
+                    val path = if (m4aOk) it.audioPath else rescueWav(ctx, id) ?: it.audioPath
+                    dao.update(it.copy(status = NoteStatus.QUEUED, audioPath = path,
+                        endMin = if (it.lessonId == null) (now.hour * 60 + now.minute).coerceAtLeast(it.startMin) else it.endMin))
+                }
                 ProcessingWorker.enqueue(ctx, id)
             }
         }
@@ -203,6 +247,7 @@ class RecordingService : Service() {
         } else {
             try { recorder?.stop() } catch (_: Exception) {}
             recorder?.release(); recorder = null
+            pcmRecorder?.let { r -> pcmRecorder = null; Thread { r.stop() }.start() }
         }
         scope.cancel()
         super.onDestroy()
@@ -212,7 +257,36 @@ class RecordingService : Service() {
         const val ACTION_START = "hu.orajegyzet.REC_START"
         const val ACTION_STOP = "hu.orajegyzet.REC_STOP"
         const val NOTIF_ID = 42
-        const val DEFAULT_MAX_MIN = 45
+        const val DEFAULT_MAX_MIN = 180   // 1.4: korábban 45
+
+        /** A nyers hangból WAV készül; a visszaadott út kerül a jegyzethez. */
+        fun rescueWav(ctx: Context, noteId: Long): String? = runCatching {
+            val pcm = LiveTranscriber.pcmFile(ctx, noteId)
+            if (pcm.length() < PcmRecorder.RATE) return null
+            val wav = File(ctx.filesDir, "rec_${System.currentTimeMillis()}.wav")
+            wav.outputStream().buffered().use { out ->
+                val n = pcm.length().toInt()
+                val b = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                b.put("RIFF".toByteArray()).putInt(36 + n).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+                    .putInt(PcmRecorder.RATE).putInt(PcmRecorder.RATE * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(n)
+                out.write(b.array())
+                pcm.inputStream().use { it.copyTo(out) }
+            }
+            wav.absolutePath
+        }.getOrNull()
+
+        /** Ha az app felvétel közben leállt: a nyers hangból a jegyzet feldolgozható, különben ne maradjon „felvétel” állapotban. */
+        suspend fun recover(ctx: Context) {
+            if (isStarting || isRecordingActive) return
+            val dao = Db.get(ctx).noteDao()
+            val n = dao.activeRecording() ?: return
+            if (isStarting || isRecordingActive) return
+            val wav = rescueWav(ctx, n.id)
+            if (wav != null) {
+                dao.update(n.copy(status = NoteStatus.QUEUED, audioPath = wav))
+                ProcessingWorker.enqueue(ctx, n.id)
+            } else dao.update(n.copy(status = NoteStatus.ERROR, error = "A felvétel megszakadt (az app leállt)."))
+        }
 
         @Volatile var isStarting = false
         @Volatile var isRecordingActive = false

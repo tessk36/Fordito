@@ -46,6 +46,7 @@ class App : Application() {
             DigestWorker.schedule(this@App)
             // korábbi futásból "feldolgozás alatt" ragadt jegyzetek feloldása
             runCatching { Db.get(this@App).noteDao().failStuckProcessing() }
+            runCatching { hu.orajegyzet.rec.RecordingService.recover(this@App) }
             // régi nyers hangfájlok törlése a beállított megtartási idő szerint
             runCatching {
                 val min = hu.orajegyzet.data.Settings.get(this@App).audioRetentionMin

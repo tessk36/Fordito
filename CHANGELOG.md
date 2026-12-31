@@ -1,5 +1,14 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.0 teszt (versionCode 29) – Átírás már felvétel közben
+
+- A Whisper beszédszünetnél vágott, legfeljebb 27 mp-es darabokban már felvétel közben dolgozik; leállítás után csak az utolsó darab és a hátralék marad. A szöveg, az elmaradás és a sebesség a kezdőlapon látszik.
+- A hang elsőbbséget élvez: a nyers felvétel folyamatosan mentődik, az átírás hibája nem érinti. Ha az app felvétel közben leáll, a következő indításkor a jegyzet feldolgozódik.
+- Melegedésnél, 15% alatti töltésnél és más jegyzet összefoglalása közben az átírás szünetel.
+- Kikapcsolható (Beállítások → „Leirat már felvétel közben”); Online módban nem fut.
+- Téma nélküli felvétel legfeljebb 3 óra (eddig 45 perc), 10 perccel előtte figyelmeztetéssel.
+- Az átírás időkorlátja a felvétel hosszához igazodik; a fix 30 perc a hosszú felvételt megszakította.
+
 ## 1.3.9 teszt (versionCode 28) – Javaslat a leiratban, feltételes kockázat
 
 - A leirat gyanús szavai mögé a Gemma zárójelben odaírja a javaslatát: „Vöröseszter (Vörös Eszter?)”. Az eredeti szó marad. Csak betűre hasonló, létező szó kerülhet be; az összefoglaló már a javasolt alakból készül.

@@ -82,6 +82,7 @@ fun TodayScreen(
 
     // --- Élő Felvételi Időzítő ---
     var elapsedSec by remember { mutableLongStateOf(0L) }
+    val live by hu.orajegyzet.rec.LiveTranscriber.status.collectAsState()
     LaunchedEffect(recording) {
         if (recording) {
             while (true) {
@@ -385,6 +386,18 @@ fun TodayScreen(
                                             fontSize = 28.sp,
                                             color = MaterialTheme.colorScheme.onErrorContainer
                                         )
+                                    }
+                                }
+                                // 1.4: az élő leirat vége, és hogy tartja-e a lépést
+                                live?.let { l ->
+                                    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+                                        Text("Átírva: %d:%02d / %d:%02d".format(l.doneSec / 60, l.doneSec % 60, l.totalSec / 60, l.totalSec % 60) +
+                                            (l.speed?.let { " · a Whisper %.1f× sebességgel".format(it) } ?: ""),
+                                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+                                        l.pause?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer) }
+                                        if (l.text.isNotBlank()) Text((if (l.text.length > 500) "…" else "") + l.text.takeLast(500),
+                                            fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp),
+                                            color = MaterialTheme.colorScheme.onErrorContainer)
                                     }
                                 }
                             }
