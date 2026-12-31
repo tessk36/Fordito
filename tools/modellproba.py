@@ -79,13 +79,21 @@ with litert_lm.Engine(model, backend=litert_lm.Backend.CPU(), max_num_tokens=819
         with e.create_conversation(system_message=system, max_output_tokens=n, sampler_config=litert_lm.SamplerConfig(seed=seed, **SET)) as c:
             r = c.send_message(prompt)
         return "".join(p.get("text", "") for p in r["content"]).strip()
-    TRIG = re.compile(r"(még|azt|viszont) (még )?nem tudjuk|nem (tudunk )?dönt|ne dönts|dűlőre|nyitva hagy|visszatérünk rá|meglátjuk", re.I)
-    for title, (txt, good, bad) in T.items():
+    HAND = re.compile(r"átves|átváll|átad|helyett", re.I)
+    STA2 = """Kezdjük a raktárral. Megállapodtunk, hogy február 23-án költözünk. Barta László megrendeli a teherautót január 20-áig. László közben jelezte, hogy a jövő héten szabadságú van, ezért ezt átveszi tőle Fekete Ádám. A határidő marad. Kelemen Judit január 15-ig elkészíti a leltárt."""
+    CASES = {"STA2 (Barta->Fekete)": STA2, "HOSSZU (Lengyel->Szűcs)": T["HOSSZU"][0],
+      "csomag (nincs)": "Kiss Anna holnap átveszi a csomagot a postán. Nagy Péter megírja a jelentést. A kulcsot átadjuk a gondnoknak.",
+      "helyett (nincs)": "A régi nyomtató helyett újat veszünk. Kiss Anna bekéri az árakat.",
+      "atadas (Nagy->Kiss)": "Nagy Péter pénteken elviszi a mintákat a laborba. Péter, neked jó ez? Nem, aznap tárgyalok. Kiss Anna, meg tudod csinálni helyette? Igen, elviszem.",
+      "sajat (Kiss->Tóth)": "Kiss Anna írja a jegyzőkönyvet. Sok a dolgom, Gábor, átvennéd? Persze, átveszem, mondta Tóth Gábor, hétfőre kész."}
+    for name_, txt in CASES.items():
         sents = re.split(r"(?<=[.!?])\s+", txt)
         for k, x in enumerate(sents):
-            if not TRIG.search(x): continue
-            ctx = " ".join(sents[max(0, k - 3):k + 2])
+            if not HAND.search(x): continue
+            ctx = " ".join(sents[max(0, k - 5):k + 3])
+            names = sorted(set(re.findall(r"(?<=[^.!?] )[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+ [A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+|^[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+ [A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+", txt)))
             out = ask(f"""Részlet egy megbeszélésből: „{ctx}”
 
-Ebben a mondatban valami eldöntetlen maradt: „{x}” Írd le egyetlen rövid kérdő mondatban, miről kell még dönteni. Nevezd meg a tárgyát, és csak a részletben elhangzott dolgokat használd („Legyen-e …?”, „Vegyünk-e …?”, „Melyik …?”, „Ki …?”). Csak a kérdést írd le.""", n=60)
-            print(f"### nyitott {title}: {x}\n   => {out}", flush=True)
+Átvette-e valaki más feladatát ebben a mondatban: „{x}”? Ha nem egy ember munkája kerül át egy másik emberhez, csak ennyit írj: nincs
+Ha igen, egyetlen sort írj így: feladat | régi felelős teljes neve | új felelős teljes neve""", n=60)
+            print(f"### atadas {name_}: {x}\n   => {out}", flush=True)
