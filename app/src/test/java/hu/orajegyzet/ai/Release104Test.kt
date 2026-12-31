@@ -415,4 +415,10 @@ class GeminiModelsTest {
         assertTrue(OfflinePipeline.isTooShortForGemma("Halló, próba."))
         assertTrue(OfflinePipeline.tooShortMessage("Halló, próba.").contains("13 karakter"))
     }
+
+    /** 1.2.2: a processzorra váltás oka látszik. */
+    @Test fun backendLabelShowsGpuError() {
+        assertEquals("GPU", GemmaSession.describeBackend("GPU", null))
+        assertTrue("nincs OpenCL" in GemmaSession.describeBackend("CPU", "nincs OpenCL"))
+    }
 }

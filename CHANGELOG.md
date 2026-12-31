@@ -1,5 +1,12 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.2.2 teszt (versionCode 18) – Biztonságosabb Gemma-csere
+
+- Ha a GPU nem indul el, az app kiírja az okát (importnál, tesztnél és időtúllépésnél is).
+- A régi Gemma csak akkor törlődik, ha az új már válaszolt a próbán.
+- Időtúllépés miatt a modell nem törlődik, ha nincs másik telepítve; a próba ideje 120 helyett 240 mp.
+- A Gemma letöltő linkjei az AI Edge Gallery aktuális változatára mutatnak.
+
 ## 1.2.1 teszt (versionCode 17) – Az új Gemma 4 fájlok betöltése
 
 - **Hibajavítás:** LiteRT-LM 0.11.0 → 0.21.0. A Hugging Face-en decemberben kicserélt Gemma 4 fájlokat a régi motor „Weights section offset is only supported for GPU backend” hibával elutasította.

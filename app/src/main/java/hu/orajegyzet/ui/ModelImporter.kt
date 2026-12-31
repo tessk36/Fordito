@@ -70,7 +70,7 @@ object ModelImporter {
             return GemmaSession.open(ctx, f).use { s ->
                 val t0 = System.currentTimeMillis()
                 val a = s.generate("Foglald össze egy mondatban: A projekt határideje péntek, a felelős Kovács Anna.", 120_000L)
-                GemmaTestResult(a, s.loadMillis / 1000.0, (System.currentTimeMillis() - t0) / 1000.0, s.backendName)
+                GemmaTestResult(a, s.loadMillis / 1000.0, (System.currentTimeMillis() - t0) / 1000.0, s.backendLabel)
             }
         } catch (t: Throwable) {
             throw IllegalStateException("A Gemma nem futott: ${t.message ?: t.javaClass.simpleName}", t)
@@ -162,27 +162,42 @@ object ModelImporter {
             error("A fájl csak részben másolódott át (${tmp.length()} / $declaredSize bájt). Próbáld újra.")
         }
 
-        // A korábbi Gemma-modellek (rögzített, régi MediaPipe és eredeti nevű) eltávolítása
-        modelsDir(ctx).listFiles()?.filter {
-            it.isFile && it != tmp && (it.name == GemmaModel.MODEL_NAME || it.name in GemmaModel.LEGACY_NAMES ||
-                it.name.lowercase().startsWith("gemma"))
-        }?.forEach { it.delete() }
+        // 1.2.2: a próba a régi modell mellett fut; a régi csak sikeres próba után törlődik.
+        val candidate = File(modelsDir(ctx), "gemma-uj.litertlm")
+        candidate.delete()
+        check(tmp.renameTo(candidate)) { tmp.delete(); "Nem sikerült véglegesíteni a modellfájlt." }
+        val hadModel = GemmaModel.file(ctx) != null
 
-        check(tmp.renameTo(target)) { tmp.delete(); "Nem sikerült véglegesíteni a modellfájlt." }
-
-        // Próbabetöltés: ha nem sikerül, a fájl törlődik, és a hiba megjelenik.
-        val probe = try {
-            GemmaSession.open(ctx, target).use { s ->
-                s.generate("Válaszolj egy szóval: OK", timeoutMs = 120_000L)
-                Pair(s.loadMillis / 1000.0, s.backendName)
-            }
-        } catch (t: Throwable) {
-            target.delete()
-            throw IllegalStateException("A modell bemásolódott, de a LiteRT-LM motor nem tudja betölteni, ezért töröltem. " +
-                "Ok: ${t.message ?: t.javaClass.simpleName}", t)
+        fun activate() {
+            modelsDir(ctx).listFiles()?.filter {
+                it.isFile && it != candidate && it.name.lowercase().startsWith("gemma")
+            }?.forEach { it.delete() }
+            check(candidate.renameTo(target)) { "Nem sikerült véglegesíteni a modellfájlt." }
+            runBlocking { Settings.setGemmaModelName(ctx, originalName) }
         }
 
-        runBlocking { Settings.setGemmaModelName(ctx, originalName) }
+        val probe = try {
+            GemmaSession.open(ctx, candidate).use { s ->
+                s.generate("Válaszolj egy szóval: OK", timeoutMs = 240_000L)
+                Pair(s.loadMillis / 1000.0, s.backendLabel)
+            }
+        } catch (t: Throwable) {
+            val reason = "Ok: ${t.message ?: t.javaClass.simpleName}"
+            if (hadModel) {
+                candidate.delete()
+                throw IllegalStateException("Az új modell nem ment át a próbán, ezért a korábbi Gemma maradt használatban. " +
+                    "$reason Zárd be teljesen az appot, mielőtt újra próbálod.", t)
+            }
+            if (t is hu.orajegyzet.ai.GemmaTimeoutException) {
+                activate()
+                throw IllegalStateException("A modell bekerült, de a próbája túl sokáig tartott, ezért lehet, hogy nem fog működni. " +
+                    "$reason Zárd be teljesen az appot, majd nyomd meg a „Gemma modell teszt” gombot.", t)
+            }
+            candidate.delete()
+            throw IllegalStateException("A LiteRT-LM motor nem tudja betölteni ezt a modellt, ezért nem telepítettem. $reason", t)
+        }
+        activate()
+
         return GemmaImportResult(originalName, target.length(), probe.first, probe.second)
     }
 

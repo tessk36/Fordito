@@ -81,9 +81,9 @@ object ModelInfo {
         Download("Whisper large-v3-turbo q8_0", "874 MB · kicsit pontosabb",
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin?download=true"),
         Download("Gemma 4 E2B", "2,59 GB · gyorsabb, kisebb memóriaigény",
-            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/7fa1d78473894f7e736a21d920c3aa80f950c0db/gemma-4-E2B-it.litertlm?download=true"),
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/6e5c4f1e395deb959c494953478fa5cec4b8008f/gemma-4-E2B-it.litertlm?download=true"),
         Download("Gemma 4 E4B", "3,66 GB · jobb szöveg, 12 GB RAM ajánlott",
-            "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/9695417f248178c63a9f318c6e0c56cb917cb837/gemma-4-E4B-it.litertlm?download=true")
+            "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/28299f30ee4d43294517a4ac93abd6163412f07f/gemma-4-E4B-it.litertlm?download=true")
     )
 }
 

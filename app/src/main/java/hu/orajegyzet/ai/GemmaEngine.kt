@@ -128,8 +128,13 @@ class GemmaSession private constructor(
     private val executor: ExecutorService,
     val loadMillis: Long,
     /** A ténylegesen használt gyorsító: „GPU" vagy „CPU". */
-    val backendName: String
+    val backendName: String,
+    /** Ha a GPU nem indult el, és a processzor ugrott be: a GPU hibája (1.2.2). */
+    val gpuError: String? = null
 ) : Closeable {
+
+    /** Kiírható gyorsító-állapot, hogy a processzorra váltás ne maradjon rejtve. */
+    val backendLabel: String get() = describeBackend(backendName, gpuError)
 
     @Volatile private var abandoned = false
 
@@ -140,7 +145,7 @@ class GemmaSession private constructor(
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             abandoned = true
-            throw GemmaTimeoutException("A Gemma ${timeoutMs / 1000} mp alatt nem válaszolt (időtúllépés).")
+            throw GemmaTimeoutException("A Gemma ${timeoutMs / 1000} mp alatt nem válaszolt (időtúllépés). Gyorsító: $backendLabel")
         } catch (e: ExecutionException) {
             val c = e.cause
             throw if (c is Exception) c else RuntimeException(c?.message ?: c?.javaClass?.simpleName, c)
@@ -164,6 +169,9 @@ class GemmaSession private constructor(
     }
 
     companion object {
+        fun describeBackend(name: String, gpuError: String?): String =
+            if (gpuError == null) name else "$name (a GPU nem indult el: $gpuError)"
+
         /**
          * Tokenkeret (bemenet + válasz együtt), az EngineConfig.maxNumTokens értéke.
          * A Google AI Edge Gallery is 4000-et használ a Gemma 4 E2B-hez.
@@ -215,7 +223,8 @@ class GemmaSession private constructor(
                 try {
                     val engine = future.get(timeoutMs, TimeUnit.MILLISECONDS)
                     Log.i("FuleloAI", "Gemma betöltve: backend=$backendName, ${System.currentTimeMillis() - started} ms")
-                    return GemmaSession(engine, executor, System.currentTimeMillis() - started, backendName)
+                    return GemmaSession(engine, executor, System.currentTimeMillis() - started, backendName,
+                        reasons.firstOrNull()?.removePrefix("GPU: "))
                 } catch (e: TimeoutException) {
                     executor.shutdown()
                     throw GemmaTimeoutException("A Gemma-modell betöltése ${timeoutMs / 1000} mp alatt nem fejeződött be.")
