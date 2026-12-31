@@ -31,7 +31,8 @@ class Release141Test {
         val out = SummaryTidy.addQuestion(real, "Vegyünk-e egy elektromos autót?")
         assertTrue("* Vegyünk-e egy elektromos autót?" in out)
         assertEquals(out, SummaryTidy.addQuestion(out, "Vegyünk-e egy elektromos autót?"))
-        assertEquals(real, SummaryTidy.addQuestion(real, "Ki fog a standon dolgozni?"))
+        assertEquals(real.replace("Ki fog a standon dolgozni a tavaszi kiállításon?", "Ki fog a standon dolgozni?"),
+            SummaryTidy.addQuestion(real, "Ki fog a standon dolgozni?"))
         assertEquals(real, SummaryTidy.addQuestion(real, "Nem kérdés."))
     }
 

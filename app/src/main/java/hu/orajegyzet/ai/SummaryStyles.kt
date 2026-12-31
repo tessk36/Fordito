@@ -66,6 +66,11 @@ Szabályok: csak a szövegben szereplő tényeket írd le, a neveket, dátumokat
     fun ownerPrompt(source: String, task: String, a: String, b: String): String =
         "Leirat:\n$source\n\nKérdés: a megbeszélés végén kinek a feladata ez: „$task”?\n1. $a\n2. $b\n3. mindkettőjüké\nCsak a számot írd le."
 
+    fun handoverPrompt(sentence: String, context: String): String =
+        "Részlet egy megbeszélésből: „$context”\n\nÁtvette-e valaki más feladatát ebben a mondatban: „$sentence”? Ha nem egy ember " +
+            "munkája kerül át egy másik emberhez, csak ennyit írj: nincs\n" +
+            "Ha igen, egyetlen sort írj így: feladat | régi felelős teljes neve | új felelős teljes neve"
+
     fun openQuestionPrompt(sentence: String, context: String): String =
         "Részlet egy megbeszélésből: „$context”\n\nEbben a mondatban valami eldöntetlen maradt: „$sentence” Írd le egyetlen rövid " +
             "kérdő mondatban, miről kell még dönteni. Nevezd meg a tárgyát, és csak a részletben elhangzott dolgokat használd " +

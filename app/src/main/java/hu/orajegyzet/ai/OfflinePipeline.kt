@@ -223,6 +223,15 @@ class OfflinePipeline(
                 else -> Unit
             }
         }
+        // 1.4.2: átadott munka, amely az összefoglalóban a régi felelősnél maradt
+        val names = (SpellFix.names(source) + SummaryTidy.tasks(out).map { it.person }).distinct()
+        for ((sentence, context) in SummaryTidy.handovers(source).take(4)) {
+            val owner = ask(SummaryStyles.handoverPrompt(sentence, context), 60)?.let { SummaryTidy.newOwner(it, names) } ?: continue
+            for (t in SummaryTidy.tasks(out).filter { it.person != owner && SummaryTidy.mentions(context, it.task) }.take(3)) {
+                if (ask(SummaryStyles.ownerPrompt(context, t.task, t.person, owner), 5)?.firstOrNull { it.isDigit() } == '2')
+                    out = SummaryTidy.reassign(out, t, owner)
+            }
+        }
         val glossary = hu.orajegyzet.data.Settings.get(ctx).whisperGlossary
         for ((sentence, context) in SummaryTidy.undecided(source).take(8)) {
             val q = ask(SummaryStyles.openQuestionPrompt(sentence, context), 60) ?: continue
@@ -423,6 +432,7 @@ class OfflinePipeline(
         val live = hu.orajegyzet.rec.LiveTranscriber
         onProgress?.invoke("Leirat: utolsó darab (Whisper)")
         live.finish(noteId)
+        val speed = live.lastSpeed?.let { ", %.1f× sebesség".format(it) } ?: ""
         val pcm = live.pcmFile(ctx, noteId)
         val total = pcm.length().coerceAtLeast(1)
         val start = live.load(ctx, noteId)
@@ -430,7 +440,7 @@ class OfflinePipeline(
             transcribe = { transcribePiece(it) },
             onState = { st ->
                 live.save(ctx, noteId, st)
-                onProgress?.invoke("Leirat: ${(st.pos * 100 / total).coerceIn(0, 99)}% (Whisper)")
+                onProgress?.invoke("Leirat: ${(st.pos * 100 / total).coerceIn(0, 99)}% (Whisper$speed)")
                 onPartial?.invoke(st.text)
             })
         return end.text.trim()

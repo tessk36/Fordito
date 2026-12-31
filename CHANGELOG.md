@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.2 teszt (versionCode 31) – Átadott feladat
+
+- Az átadást („ezt átveszi tőle…”) az app a leiratban keresi meg, és a feladatot az új felelőshöz írja akkor is, ha az összefoglalóban csak a régi szerepelt.
+- Az ugyanarról szóló nyitott kérdésből a pontosabb marad.
+- Leállítás után a leirat állapotsora a felvétel közbeni átírás sebességét is mutatja.
+
 ## 1.4.1 teszt (versionCode 30) – Ellenőrzött feladatok és nyitott kérdések
 
 - Ha ugyanaz a feladat két embernél szerepel, a Gemma külön kérdésre eldönti, kié végül (átadott munka).

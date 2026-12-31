@@ -29,6 +29,8 @@ object LiveTranscriber {
     @Volatile private var job: Job? = null
     @Volatile private var jobNote = -1L
     @Volatile private var stopping = false
+    /** A legutóbbi felvétel közbeni átírás sebessége a beszédhez képest (1,0 = valós idejű). */
+    @Volatile var lastSpeed: Double? = null; private set
 
     fun pcmFile(ctx: Context, noteId: Long) = File(ctx.filesDir, "live_$noteId.pcm")
     private fun stateFile(ctx: Context, noteId: Long) = File(ctx.filesDir, "live_$noteId.txt")
@@ -46,7 +48,7 @@ object LiveTranscriber {
     }
 
     fun start(ctx: Context, scope: CoroutineScope, noteId: Long, s: AppSettings, subject: String, recorded: () -> Long) {
-        stopping = false; jobNote = noteId
+        stopping = false; jobNote = noteId; lastSpeed = null
         val pcm = pcmFile(ctx, noteId)
         val pipeline = OfflinePipeline(ctx, false, s.whisperThreads, keepWarm = true, warmMinutes = maxOf(s.warmMinutes, 2),
             whisperPrompt = WhisperPrompt.build(s.whisperGlossary, subject))
@@ -70,6 +72,7 @@ object LiveTranscriber {
                         val t0 = System.nanoTime()
                         pipeline.transcribePiece(piece).also {
                             workSec += (System.nanoTime() - t0) / 1e9; audioSec += piece.size.toDouble() / LiveChunker.BYTES_PER_SEC
+                            lastSpeed = audioSec / workSec
                         }
                     },
                     onState = { new -> st = new; save(ctx, noteId, new); publish() })
