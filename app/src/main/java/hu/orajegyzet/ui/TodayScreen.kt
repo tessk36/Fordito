@@ -414,7 +414,8 @@ fun TodayScreen(
                         it.status == NoteStatus.PROCESSING || it.status == NoteStatus.QUEUED
                     }
                     items(processing) { n ->
-                        Card {
+                        // 1.4.3: feldolgozás közben is megnyitható, a leirat már olvasható
+                        Card(onClick = { onOpenNote(n.id) }) {
                             Row(Modifier.fillMaxWidth().padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -432,6 +433,8 @@ fun TodayScreen(
                                         }
                                     } else ProcessingIndicator(Modifier.padding(top = 4.dp),
                                         label = n.progress ?: if (n.status == NoteStatus.QUEUED) "Sorban áll…" else null)
+                                    if (n.transcript.isNotBlank()) Text("Koppints rá: a leirat már olvasható.", fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -482,6 +485,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
     val db = remember { Db.get(ctx) }
     val note by db.noteDao().byIdFlow(noteId).collectAsState(initial = null)
     val n = note ?: return
+    val busy = n.status == NoteStatus.PROCESSING || n.status == NoteStatus.QUEUED
 
     var editing by remember { mutableStateOf(false) }
     var eSummary by remember { mutableStateOf("") }
@@ -578,6 +582,16 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                     }
                 }
             }
+            // 1.4.3: feldolgozás közben csak olvasható, mert a befejezéskor a mentés felülírná a módosítást
+            if (busy) item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        ProcessingIndicator(label = n.progress ?: "Sorban áll…")
+                        Text("Nyugodtan kiléphetsz, vagy indíthatsz új felvételt. Szerkeszteni akkor lehet, ha elkészült.",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
+            }
             if (!n.summaryWarning.isNullOrBlank() && n.status == NoteStatus.DONE) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4CE))) {
@@ -606,7 +620,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 }
             }
 
-            if (!editing) {
+            if (!editing && !busy) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // 1. Akció sor (Görgethető gombok, így nincs függőleges szövegtörés)
@@ -794,7 +808,7 @@ fun NoteDetailScreen(noteId: Long, onBack: () -> Unit) {
                 if (n.status == NoteStatus.PROCESSING || n.status == NoteStatus.QUEUED) {
                     item { ProcessingIndicator(label = n.progress) }
                 }
-                if (suspects.isNotEmpty()) item { SuspectWordsCard(suspects, remember(n.transcript) { hu.orajegyzet.ai.SpellFix.notes(n.transcript) }) { pickedWord = it } }
+                if (suspects.isNotEmpty() && !busy) item { SuspectWordsCard(suspects, remember(n.transcript) { hu.orajegyzet.ai.SpellFix.notes(n.transcript) }) { pickedWord = it } }
                 if (n.summary.isNotBlank()) {
                     item { Text(if (n.summaryEngine == hu.orajegyzet.ai.SummaryEngine.EXTRACTIVE) "Kivonat a leiratból (nem AI)" else "Összefoglaló", fontWeight = FontWeight.Medium, fontSize = 18.sp) }
                     item { MarkdownText(n.summary, marked = marked) }

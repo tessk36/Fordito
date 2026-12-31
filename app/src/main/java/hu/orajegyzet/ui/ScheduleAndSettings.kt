@@ -635,6 +635,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Mentés") }
             }
+            item {
+                val version = remember {
+                    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+                }
+                Text("AssiSten-s $version", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (expAdvanced) item {
                 OutlinedButton(
                     onClick = { confirmResetAll = true },

@@ -1,5 +1,10 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.4.3 teszt (versionCode 32) – Megnyitható feldolgozás közben
+
+- A készülő jegyzet a kezdőlapról és az előzményekből is megnyitható; a leirat már olvasható, a szerkesztés a befejezésig zárolva van.
+- A Beállítások alján látszik a verziószám.
+
 ## 1.4.2 teszt (versionCode 31) – Átadott feladat
 
 - Az átadást („ezt átveszi tőle…”) az app a leiratban keresi meg, és a feladatot az új felelőshöz írja akkor is, ha az összefoglalóban csak a régi szerepelt.

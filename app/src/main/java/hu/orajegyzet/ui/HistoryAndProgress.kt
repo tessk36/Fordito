@@ -156,7 +156,7 @@ fun HistoryScreen(onOpenNote: (Long) -> Unit, onBack: () -> Unit) {
                                         topicNotes.forEach { n ->
                                             val isSel = selected.contains(n.id)
                                             Card(
-                                                onClick = { if (n.status == NoteStatus.DONE) onOpenNote(n.id) },
+                                                onClick = { if (n.status != NoteStatus.RECORDING) onOpenNote(n.id) },
                                                 colors = if (isSel) CardDefaults.cardColors(
                                                     containerColor = MaterialTheme.colorScheme.primaryContainer
                                                 ) else CardDefaults.cardColors()
