@@ -88,7 +88,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 progress = if (gemini) "Összefoglaló: Gemini" else "Összefoglaló előkészítése…", error = ""))
             return try {
                 val pipeline = if (gemini)
-                    GeminiPipeline(settings.geminiApiKey, settings.geminiModel)
+                    hu.orajegyzet.ai.GeminiGate.open(applicationContext, settings)
                 else OfflinePipeline(applicationContext, settings.useGemma,
                     summaryBlockChars = settings.summaryBlockChars, onProgress = step)
                 val r = withTimeout(20 * 60_000L) {
@@ -159,7 +159,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
 
         return try {
             val r = if (online && audio != null && audio.exists()) {
-                val res = GeminiPipeline(settings.geminiApiKey, settings.geminiModel)
+                val res = hu.orajegyzet.ai.GeminiGate.open(applicationContext, settings)
                     .process(audio.absolutePath, note.subject, dateLabel, note.lessonId != null)
 
                 // Biztonsági ellenőrzés: Ha a Gemini nem adott leiratot, de megvan a helyi hangfájl, futtassuk le a Whisper-t helyben!
@@ -272,7 +272,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
 
     /** Gemini-összefoglaló a leiratból; átmeneti hibánál (túlterhelés, hálózat) egyszer újrapróbálja (1.4.4). */
     private suspend fun geminiSummary(s: hu.orajegyzet.data.AppSettings, transcript: String, subject: String, date: String, lesson: Boolean): NoteResult {
-        val call = suspend { GeminiPipeline(s.geminiApiKey, s.geminiModel).resummarize(transcript, subject, date, lesson) }
+        val call = suspend { hu.orajegyzet.ai.GeminiGate.open(applicationContext, s).resummarize(transcript, subject, date, lesson) }
         val r = try { call() } catch (e: CancellationException) { throw e } catch (e: Exception) {
             val passing = e is java.io.IOException || (e as? hu.orajegyzet.ai.GeminiHttpException)?.code in listOf(429, 500, 503)
             if (!passing) throw e
@@ -283,10 +283,10 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     /** 1.4.4: a Gemini is ugyanazt a kötött szerkezetet adja, mint a Gemma (név szerinti feladatok, döntések, nyitott kérdések). */
-    private fun structured(s: hu.orajegyzet.data.AppSettings, r: NoteResult): NoteResult {
+    private suspend fun structured(s: hu.orajegyzet.data.AppSettings, r: NoteResult): NoteResult {
         if (r.transcript.isBlank()) return r
         val text = runCatching {
-            GeminiPipeline(s.geminiApiKey, s.geminiModel).generateFreeText(hu.orajegyzet.ai.SummaryStyles.DEFAULT,
+            hu.orajegyzet.ai.GeminiGate.open(applicationContext, s).generateFreeText(hu.orajegyzet.ai.SummaryStyles.DEFAULT,
                 hu.orajegyzet.ai.SummaryTidy.prepare(hu.orajegyzet.ai.SpellFix.resolved(r.transcript)))
         }.onFailure { Log.w("FuleloAI", "kötött Gemini-összefoglaló: ${it.message}") }.getOrNull()
         if (text.isNullOrBlank()) return r

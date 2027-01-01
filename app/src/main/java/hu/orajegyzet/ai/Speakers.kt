@@ -18,7 +18,7 @@ object Speakers {
     private fun plain(s: String) = s.lowercase().map { "aeiooouuu".getOrNull("áéíóöőúüű".indexOf(it)) ?: it }.joinToString("")
 
     /** Megszólítás → teljes név; csak ha pontosan egy jelenlévőre illik. */
-    private fun fullName(call: String, names: List<String>): String? = names.filter { n ->
+    internal fun fullName(call: String, names: List<String>): String? = names.filter { n ->
         val first = n.substringAfterLast(' ')
         first == call || NICK[call.lowercase()] == first.lowercase() ||
             (call.length in 3..5 && call.last() in "iy" && plain(first).startsWith(plain(call).dropLast(1)))

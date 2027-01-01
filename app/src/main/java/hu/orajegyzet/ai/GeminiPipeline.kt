@@ -27,7 +27,9 @@ class GeminiPipeline(
     private val apiKey: String,
     private val model: String = "gemini-3.1-flash-lite",
     private val baseUrl: String = BASE,
-    private val readSec: Long = 600
+    private val readSec: Long = 600,
+    private val mask: (() -> NameMask)? = null,
+    private val onSend: (String) -> Unit = {}
 ) : NotePipeline {
 
     private val http = OkHttpClient.Builder()
@@ -45,7 +47,9 @@ class GeminiPipeline(
 
     override suspend fun process(audioPath: String, subject: String, dateLabel: String, isLesson: Boolean): NoteResult {
         validateApiKey()
+        check(mask == null) { NO_SOUND }
         val file = File(audioPath)
+        onSend("[Hangfelvétel, ${file.length() / 1024} KB]")
         val raw = if (file.length() in 1..INLINE_MAX_BYTES) {
             try {
                 generateInlineWithFallback(file, isLesson)
@@ -143,7 +147,9 @@ class GeminiPipeline(
     }
 
     override suspend fun resummarize(transcript: String, subject: String, dateLabel: String, isLesson: Boolean): NoteResult {
-        val raw = generateFromTextWithFallback(transcript, isLesson)
+        val m = mask?.invoke(); val sent = m?.hide(transcript) ?: transcript
+        onSend(sent)
+        val raw = generateFromTextWithFallback(sent, isLesson, if (m == null) "" else NameMask.RULE).let { m?.restore(it) ?: it }
         return parseModelJson(raw, fallbackTranscript = transcript).copy(transcript = transcript)
     }
 
@@ -153,11 +159,19 @@ class GeminiPipeline(
      * hogy a kért szerkezet (vezetői, jegyzőkönyv, teendők, részletes) ténylegesen érvényesüljön.
      */
     fun generateFreeText(instruction: String, text: String = "", system: String = SummaryStyles.SYSTEM): String {
-        return generateParts(system, JSONArray().put(JSONObject().put("text", if (text.isBlank()) instruction else "$instruction\n\nSzöveg:\n$text")))
+        // az utasítás állandó szöveg; ha nincs külön szöveg, akkor abban van az adat is
+        val m = mask?.invoke()
+        val sent = when { m == null -> if (text.isBlank()) instruction else "$instruction\n\nSzöveg:\n$text"
+            text.isBlank() -> m.hide(instruction); else -> "$instruction\n\nSzöveg:\n${m.hide(text)}" }
+        onSend(sent)
+        val answer = generateParts(system + if (m == null) "" else NameMask.RULE, JSONArray().put(JSONObject().put("text", sent)))
+        return m?.restore(answer) ?: answer
     }
 
     /** Rövid, diktált kérdés leírása (1.5.8). Üres, ha nincs benne beszéd. */
     fun transcribeShort(wav: ByteArray, glossary: String): String {
+        check(mask == null) { NO_SOUND }
+        onSend("[Diktált kérdés hangja, ${wav.size / 1024} KB]")
         val task = "Írd le szó szerint a magyar nyelvű hangfelvételt, helyes írásjelekkel. A benne lévő kérdésre ne válaszolj, csak a leírt szöveget add vissza. " +
             (if (glossary.isBlank()) "" else "Előforduló nevek, szakszavak: $glossary. ") + "Ha nincs benne érthető beszéd, csak ennyit írj: NINCS"
         val t = generateParts("Pontos magyar leiratot készítesz.", JSONArray()
@@ -248,11 +262,11 @@ class GeminiPipeline(
         throw lastError ?: RuntimeException("A Gemini modellek egyike sem érhető el (404).")
     }
 
-    private fun generateFromTextWithFallback(transcript: String, isLesson: Boolean): String {
+    private fun generateFromTextWithFallback(transcript: String, isLesson: Boolean, rule: String): String {
         var lastError: Exception? = null
         for (m in modelsToTry()) {
             try {
-                return generateFromText(transcript, isLesson, m)
+                return generateFromText(transcript, isLesson, m, rule)
             } catch (e: GeminiHttpException) {
                 lastError = e
                 if (e.code == 404) continue
@@ -265,10 +279,10 @@ class GeminiPipeline(
         throw lastError ?: RuntimeException("A Gemini modellek egyike sem érhető el (404).")
     }
 
-    private fun generateFromText(transcript: String, isLesson: Boolean, targetModel: String = model): String {
+    private fun generateFromText(transcript: String, isLesson: Boolean, targetModel: String, rule: String): String {
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray()
-                .put(JSONObject().put("text", buildNotePrompt(isLesson)))))
+                .put(JSONObject().put("text", buildNotePrompt(isLesson) + rule))))
             .put("contents", JSONArray().put(JSONObject()
                 .put("role", "user")
                 .put("parts", JSONArray()
@@ -418,6 +432,7 @@ class GeminiPipeline(
                         body.contains("API key not valid", ignoreCase = true))
 
     companion object {
+        private const val NO_SOUND = "A nevek elrejtése be van kapcsolva, ezért a hang nem mehet a Geminihez."
         private const val BASE = "https://generativelanguage.googleapis.com"
         private const val INLINE_MAX_BYTES = 10L * 1024 * 1024
         /** 404-nél kipróbált tartalék modellek (1.1.6: frissítve; a 3.5-flash és 3.7-flash kivezetve). */

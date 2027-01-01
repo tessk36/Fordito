@@ -111,6 +111,8 @@ data class AppSettings(
     val whisperGlossary: String = "",       // szótár: nevek, szakszavak a Whispernek (1.1.4)
     val whisperAccurate: Boolean = false,   // pontosabb átírás: beam search (1.1.4)
     val whisperModelName: String = "",      // az importált Whisper-fájl eredeti neve (1.1.4)
+    val hideNames: Boolean = true,          // nevek elrejtése a Gemini elől (1.5.9)
+    val maskWords: String = "",             // amit ezen felül el kell rejteni, vesszővel (1.5.9)
     val geminiModelsCache: String = ""      // a kulccsal lekért Gemini-modellek, vesszővel (1.1.6)
 ) {
     /** Offline módban a feldolgozás soha nem használ hálózatot. */
@@ -144,6 +146,8 @@ object Settings {
     private val GEMMA_MODEL_NAME = stringPreferencesKey("gemma_model_name")
     private val SCHOOL_MODE = booleanPreferencesKey("school_mode")
     private val APP_LOCK = booleanPreferencesKey("app_lock")
+    private val HIDE_NAMES = booleanPreferencesKey("hide_names")
+    private val MASK_WORDS = stringPreferencesKey("mask_words")
     private val PREFER_GEMINI = booleanPreferencesKey("prefer_gemini")
     private val PROC_MODE = stringPreferencesKey("processing_mode")
     private val SUMMARY_ON = booleanPreferencesKey("summary_enabled")
@@ -209,6 +213,8 @@ object Settings {
             whisperGlossary = p[WHISPER_GLOSSARY] ?: "",
             whisperAccurate = p[WHISPER_ACCURATE] ?: false,
             whisperModelName = p[WHISPER_MODEL_NAME] ?: "",
+            hideNames = p[HIDE_NAMES] ?: true,
+            maskWords = p[MASK_WORDS] ?: "",
             geminiModelsCache = p[GEMINI_MODELS_CACHE] ?: ""
         )
     }
@@ -286,6 +292,7 @@ object Settings {
             p[USE_GEMMA] = s.useGemma
             p[THREADS] = s.whisperThreads; p[WARM] = s.keepModelWarm; p[WARM_MIN] = s.warmMinutes
             p[LIVE] = s.liveTranscript
+            p[HIDE_NAMES] = s.hideNames; p[MASK_WORDS] = s.maskWords
             p[STAGED] = s.stagedDisplay; p[CHUNK] = s.whisperChunkSec; p[OVERLAP] = s.whisperOverlapSec
             p[SUMBLOCK] = s.summaryBlockChars; p[AUDIORET] = s.audioRetentionMin
             encGkey?.let { p[GKEY] = it }

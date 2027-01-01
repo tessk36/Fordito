@@ -206,7 +206,7 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                 item { Text(when (settings?.procMode) {
                     null -> ""
                     hu.orajegyzet.data.ProcessingMode.OFFLINE -> "A válasz a telefonon készül, internet nélkül. A Gemma tévedhet, az idézett szöveg a mérvadó."
-                    else -> "A Beállítások szerint a Gemini válaszol: a kérdésed és a hozzá talált részletek a Google-höz mennek. A belsőnek jelölt iratokból a telefonon futó Gemma válaszol. Az idézett szöveg a mérvadó."
+                    else -> "A Beállítások szerint a Gemini válaszol: a kérdésed és a hozzá talált részletek a Google-höz mennek${if (settings?.hideNames == true) ", a neveket elrejtve" else ""}. A belsőnek jelölt iratokból a telefonon futó Gemma válaszol. Az idézett szöveg a mérvadó."
                 },
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(turns) { TurnCard(it) }

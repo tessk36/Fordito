@@ -167,7 +167,7 @@ class RecordingService : Service() {
 
     private fun startPcm(noteId: Long, file: File, s: hu.orajegyzet.data.AppSettings, subject: String): Boolean {
         val whisper = File(filesDir, "models/whisper.bin").length() > 0
-        if (!s.liveTranscript || !whisper || s.procMode == hu.orajegyzet.data.ProcessingMode.ONLINE) return false
+        if (!s.liveTranscript || !whisper || (s.procMode == hu.orajegyzet.data.ProcessingMode.ONLINE && !s.hideNames)) return false
         val pcm = LiveTranscriber.pcmFile(this, noteId)
         return try {
             val r = PcmRecorder(pcm, file) { handler.post { stopAndProcess() } }

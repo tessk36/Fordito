@@ -62,7 +62,8 @@ object ModeSelector {
         mode = if (forceLocal) ProcessingMode.OFFLINE else s.procMode,
         hasApiKey = s.geminiApiKey.isNotBlank(),
         // a hálózatra várt feladatot a rendszer a megfelelő kapcsolatnál indítja, ott elég, hogy van net
-        network = hasNetwork(ctx, s.wifiOnly && !waited)
+        network = hasNetwork(ctx, s.wifiOnly && !waited),
+        hideNames = s.hideNames
     )
 
     /** Interaktív (felhasználó által indított), szöveges AI-hívásokhoz: mehet-e most a Gemini. */

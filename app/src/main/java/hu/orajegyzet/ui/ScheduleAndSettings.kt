@@ -261,7 +261,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = {
                         scope.launch(Dispatchers.IO) {
-                            Db.resetAllData(ctx)
+                            Db.resetAllData(ctx); hu.orajegyzet.ai.SentLog.clear(ctx)
                         }
                         confirmResetAll = false
                     }
@@ -305,14 +305,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                         RadioButton(selected = selected, onClick = { s = s.copy(procMode = m) })
                         Column(Modifier.weight(1f)) {
                             Text(m.label, fontWeight = FontWeight.Bold)
-                            Text(m.description, fontSize = 13.sp)
+                            Text(if (m == hu.orajegyzet.data.ProcessingMode.ONLINE && s.hideNames)
+                                "Mindent a Gemini végez, csak a hangot írja le a telefon, mert a nevek elrejtése be van kapcsolva. Csak szöveg megy fel."
+                                else m.description, fontSize = 13.sp)
                         }
                     }
                 }
             }
             item {
                 val missing = hu.orajegyzet.ai.EngineRouting.missing(s.procMode, s.geminiApiKey.isNotBlank(),
-                    modelStatus.whisperInstalled, modelStatus.gemmaInstalled, s.summaryEnabled)
+                    modelStatus.whisperInstalled, modelStatus.gemmaInstalled, s.summaryEnabled, s.hideNames)
                 Card(colors = CardDefaults.cardColors(containerColor =
                     if (missing.isEmpty()) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -333,7 +335,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             Text("Összefoglaló is készüljön", modifier = Modifier.weight(1f))
                             Switch(checked = s.summaryEnabled, onCheckedChange = { s = s.copy(summaryEnabled = it) })
                         }
-                        if (s.procMode != hu.orajegyzet.data.ProcessingMode.ONLINE) {
+                        if (s.procMode != hu.orajegyzet.data.ProcessingMode.ONLINE || s.hideNames) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Leirat már felvétel közben")
@@ -355,6 +357,25 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 minLines = 2
                             )
                         }
+                    }
+                }
+            }
+            if (s.procMode != hu.orajegyzet.data.ProcessingMode.OFFLINE) item {
+                var showSent by remember { mutableStateOf(false) }
+                if (showSent) SentDialog { showSent = false }
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Nevek elrejtése a Gemini elől", fontWeight = FontWeight.Medium)
+                                Text("Nevek, e-mail-címek, telefonszámok és azonosítók helyett jelek mennek ki. Ritka név átcsúszhat, és a tartalomból is kiderülhet, kiről van szó.",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = s.hideNames, onCheckedChange = { s = s.copy(hideNames = it) })
+                        }
+                        if (s.hideNames) OutlinedTextField(value = s.maskWords, onValueChange = { s = s.copy(maskWords = it) }, minLines = 2,
+                            label = { Text("Ezeket is rejtse el (vesszővel)") }, placeholder = { Text("pl. ritka nevek, cégnevek") }, modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = { showSent = true }) { Text("Mi ment ki legutóbb?") }
                     }
                 }
             }
@@ -727,4 +748,20 @@ private fun IntFieldRow(label: String, value: Int, range: IntRange, onChange: (I
         },
         label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = true
     )
+}
+
+/** A Gemininek küldött utolsó szövegek (1.5.9). */
+@Composable
+private fun SentDialog(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var sent by remember { mutableStateOf(hu.orajegyzet.ai.SentLog.all(ctx)) }
+    AlertDialog(onDismissRequest = onClose, title = { Text("Mi ment ki legutóbb?") },
+        confirmButton = { TextButton(onClick = onClose) { Text("Bezárás") } },
+        dismissButton = { if (sent.isNotEmpty()) TextButton(onClick = { hu.orajegyzet.ai.SentLog.clear(ctx); sent = emptyList() }) { Text("Napló törlése") } },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (sent.isEmpty()) item { Text("Még nem ment ki semmi, amióta ez a napló létezik.") }
+                items(sent) { androidx.compose.foundation.text.selection.SelectionContainer { Text(it, fontSize = 12.sp) } }
+            }
+        })
 }

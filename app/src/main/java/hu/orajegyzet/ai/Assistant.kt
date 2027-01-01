@@ -36,7 +36,7 @@ object Assistant {
         var note = whyLocal(step, localOnly)
         if (step == EngineRouting.Step.GEMINI && !localOnly) try {
             onStep("Gemini válaszol…")
-            val t = GeminiPipeline(s.geminiApiKey, s.geminiModel, readSec = 90).generateFreeText(prompt(true),
+            val t = GeminiGate.open(ctx, s, readSec = 90).generateFreeText(prompt(true),
                 system = "Magyarul válaszolsz, tömören, kizárólag a kapott szöveg alapján. Pontosan a kért formát követed.")
             if (t.isNotBlank()) return Reply(t, GEMINI)
             note = "A Gemini üres választ adott, ezért a telefonon készült."
@@ -61,7 +61,7 @@ object Assistant {
         if (!QuestionMic.hasSound(pcm)) return ""
         val raw = if (dictatesInCloud(ctx, localOnly)) try {
             val s = Settings.get(ctx)
-            GeminiPipeline(s.geminiApiKey, s.geminiModel, readSec = 60).transcribeShort(QuestionMic.wav(pcm), s.whisperGlossary)
+            GeminiGate.open(ctx, s, readSec = 60).transcribeShort(QuestionMic.wav(pcm), s.whisperGlossary)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (java.io.File(ctx.filesDir, "models/whisper.bin").length() == 0L) throw e
             whisper(ctx).transcribePiece(QuestionMic.padded(pcm))

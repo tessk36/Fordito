@@ -214,6 +214,9 @@ interface ProjectEventDao {
 
 @Dao
 interface GanttTaskDao {
+    @Query("SELECT DISTINCT assignee FROM gantt_tasks WHERE assignee != ''")
+    suspend fun assignees(): List<String>
+
     @Query("SELECT * FROM gantt_tasks WHERE projectId = :projectId ORDER BY startDate ASC")
     fun byProject(projectId: String): Flow<List<GanttTaskEntity>>
 

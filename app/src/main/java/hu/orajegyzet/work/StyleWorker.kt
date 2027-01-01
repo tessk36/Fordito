@@ -72,7 +72,7 @@ class StyleWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             } else when (plan.summary) {
                 EngineRouting.Step.GEMINI -> try {
                     StyleJobs.set(noteId, StyleJobs.State(type, "Gemini dolgozik…", true))
-                    text = GeminiPipeline(s.geminiApiKey, s.geminiModel).generateFreeText(instruction, tidy.prepare(source))
+                    text = hu.orajegyzet.ai.GeminiGate.open(ctx, s).generateFreeText(instruction, tidy.prepare(source))
                     engine = SummaryEngine.GEMINI
                 } catch (e: CancellationException) {
                     throw e

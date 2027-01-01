@@ -50,16 +50,16 @@ jobs:
           [ "$N" -gt 0 ]
       - uses: actions/upload-artifact@v4
         with:
-          name: AssiSten-s-1.5.8-teszt
+          name: AssiSten-s-1.5.9-teszt
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Kiadás közvetlen APK-linkkel
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=assistens-1.5.8-teszt
-          cp app/build/outputs/apk/debug/*.apk AssiSten-s-1.5.8-teszt.apk
+          TAG=assistens-1.5.9-teszt
+          cp app/build/outputs/apk/debug/*.apk AssiSten-s-1.5.9-teszt.apk
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
-            --title "AssiSten-s 1.5.8 teszt" \
+            --title "AssiSten-s 1.5.9 teszt" \
             --notes "Tesztváltozat. Külön appként települ. A Whisper- és a Gemma-modellt az appban kell importálni. Snapdragon 8 Gen 1 vagy újabb kell hozzá."
-          gh release upload "$TAG" AssiSten-s-1.5.8-teszt.apk --clobber
+          gh release upload "$TAG" AssiSten-s-1.5.9-teszt.apk --clobber

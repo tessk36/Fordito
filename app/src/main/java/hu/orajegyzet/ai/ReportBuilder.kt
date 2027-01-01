@@ -342,7 +342,7 @@ object ReportBuilder {
         else ModeSelector.canUseGeminiNow(ctx, s)
         if (geminiAllowed) {
             try {
-                val text = GeminiPipeline(s.geminiApiKey, s.geminiModel).generateFreeText(prompt(type, geminiFacts))
+                val text = GeminiGate.open(ctx, s).generateFreeText(prompt(type, geminiFacts))
                 if (text.isNotBlank()) {
                     Log.i("FuleloAI", "report=$type engine=GEMINI")
                     return Report(text, SummaryEngine.GEMINI)

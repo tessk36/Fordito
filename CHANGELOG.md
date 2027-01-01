@@ -1,5 +1,12 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.9 teszt (versionCode 47) – Nevek elrejtése a Gemini elől
+
+- Nevek, e-mail-címek, telefonszámok és azonosítók helyett jelek mennek a Geminihez (SZEMÉLY1, TELEFON1); a válaszba a telefon írja vissza az eredetit, a mondathoz illő raggal. Alapból be van kapcsolva, saját listával bővíthető.
+- Bekapcsolva a hang Online módban sem megy fel, a leirat a telefonon készül.
+- „Mi ment ki legutóbb?”: a Gemininek küldött utolsó 10 szöveg megnézhető és törölhető.
+- A névlista a Faker és a faker-js magyar listáiból (MIT) és saját kiegészítésből áll.
+
 ## 1.5.8 teszt (versionCode 46) – Egy beállítás, minden funkció
 
 - A Beállításokban választott mód a Kérdezzre, a diktálásra és az adatlapokra is érvényes. Minden válasznál látszik, melyik motor készítette; ha a Gemini nem elérhető, a telefon válaszol, és ezt az app jelzi.
