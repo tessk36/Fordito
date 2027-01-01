@@ -17,7 +17,7 @@ import hu.orajegyzet.ai.GemmaSession
 import hu.orajegyzet.ai.OfflinePipeline
 import hu.orajegyzet.ai.SpellFix
 import hu.orajegyzet.ai.SummaryTidy
-import hu.orajegyzet.ai.WhisperPrompt
+import hu.orajegyzet.ai.Assistant
 import hu.orajegyzet.data.Settings
 import hu.orajegyzet.rec.QuestionMic
 import androidx.compose.ui.semantics.contentDescription
@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class Turn(val question: String, val result: KbAnswer.Result?, val error: String? = null)
+private data class Turn(val question: String, val result: KbAnswer.Result?, val error: String? = null, val engine: String? = null, val note: String? = null, val local: Boolean = false)
 
 /** Amiben a kérdés keres. */
 internal data class AskScope(val key: String, val label: String)
@@ -62,17 +62,16 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
     var micState by remember { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
 
-    fun whisper(s: hu.orajegyzet.data.AppSettings) = OfflinePipeline(ctx.applicationContext, false, s.whisperThreads, keepWarm = true, warmMinutes = 2,
-        whisperPrompt = WhisperPrompt.build(s.whisperGlossary))
+    val settings by remember { Settings.flow(ctx) }.collectAsState(initial = null)
+    /** Belső iratra szűkített kérdésnél a hang is a telefonon marad. */
+    var ownScope by remember { mutableStateOf(false) }
 
     fun micStop() {
         val m = mic.value ?: return
         mic.value = null; writing = true; micState = "Leírom…"
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching {
-                val pcm = m.stop()
-                if (!QuestionMic.hasSound(pcm)) "" else whisper(Settings.get(ctx)).transcribePiece(QuestionMic.padded(pcm))
-                    .let { if (OfflinePipeline.isWhisperHallucination(it)) "" else it.replace(Regex("\\s+"), " ").trim() }
+                Assistant.dictate(ctx, m.stop(), ownScope)
             } }
             writing = false
             val text = r.getOrNull()
@@ -85,12 +84,13 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
         if (mic.value != null || writing) return
         scope.launch {
             if (db.noteDao().activeRecording() != null) { micState = "Felvétel közben a mikrofon foglalt."; return@launch }
-            if (OfflinePipeline.gemmaBusy) { micState = "A Gemma épp dolgozik. Várd meg, amíg végez."; return@launch }
+            val cloud = Assistant.dictatesInCloud(ctx, ownScope)
+            if (!cloud && OfflinePipeline.gemmaBusy) { micState = "A Gemma épp dolgozik. Várd meg, amíg végez."; return@launch }
             if (mic.value != null) return@launch
             val m = QuestionMic()
             runCatching { m.start(onFull = { scope.launch { if (mic.value === m) micStop() } }) }
                 .onSuccess { mic.value = m; micState = "Hallgatlak. Ha végeztél, koppints a ■ gombra."
-                    launch(Dispatchers.IO) { runCatching { whisper(Settings.get(ctx)).preload() } } }
+                    if (!cloud) launch(Dispatchers.IO) { runCatching { Assistant.whisper(ctx).preload() } } }
                 .onFailure { micState = it.message ?: "A mikrofon most nem elérhető." }
         }
     }
@@ -114,6 +114,12 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
             if (d == 0) null else AskScope("t${t.id}", "${t.name} ($d irat)")
         }, "Dokumentumok" to docs.map { AskScope("d${it.id}", it.title) }, "Jegyzetek" to usable.map { AskScope("n${it.id}", noteName(it)) })
     val current = scopes.flatMap { it.second }.firstOrNull { it.key == key } ?: AskScope("all", "Minden")
+    ownScope = current.key.drop(1).let { id -> when (current.key.first()) {
+        'd' -> docs.any { it.id == id && it.localOnly }
+        'p' -> linked("project", id).let { l -> docs.any { it.id in l && it.localOnly } }
+        't' -> linked("topic", id).let { l -> docs.any { it.id in l && it.localOnly } }
+        else -> false
+    } }
 
     LaunchedEffect(Unit) { Library.ensureIndex(ctx) }
     val libStep by Library.step.collectAsState()
@@ -125,14 +131,15 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
     fun ask() {
         val q = KbAnswer.withoutRepeats(question.trim())
         if (q.isEmpty() || step != null) return
-        val previous = turns.lastOrNull()?.question
+        val last = turns.lastOrNull()
+        val previous = last?.question
+        var reply: Assistant.Reply? = null; var local = false
         val where = current.key
         question = ""; version++
         step = "Keresés…"; asked = q
         scope.launch {
             val turn = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (db.noteDao().activeRecording() != null) throw IllegalStateException("Felvétel közben a Gemma pihen. Állítsd le a felvételt, és kérdezd meg újra.")
                     val id = where.drop(1)
                     var d = when (where.first()) {
                         'a' -> docs; 'p' -> docs.filter { it.id in linked("project", id) }; 't' -> docs.filter { it.id in linked("topic", id) }
@@ -152,11 +159,17 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                         (d.map { "• ${it.title}${if (it.about.isEmpty()) "" else ": ${it.about}"}" } + n.map { "• ${noteName(it)}" }).let { l ->
                             l.take(20).joinToString("\n") + (if (l.size > 20) "\n… és még ${l.size - 20}" else "") + "\n\n(Ez a lista az adatlapokból készült. Részletes áttekintéshez válassz ki egyet.)" },
                         emptyList(), true)
+                    val own = d.filter { it.localOnly }.map { it.id }.toSet()
                     val noteParts = n.flatMap(::noteChunks)
                     // kevés anyag egészben elfér, így a kérdés szavai nélkül is meglesz a válasz
                     val small = d.sumOf { it.parts } <= 12
                     val pool = if (small || overview) Library.chunks(ctx, d, topicNames) + noteParts else emptyList()
-                    if (overview) return@runCatching KbAnswer.readOverview(OfflinePipeline.askGemma(ctx, KbAnswer.overviewPrompt(q, pool), 600) { step = it }, pool)
+                    if (overview) {
+                        local = own.isNotEmpty()
+                        val r = Assistant.ask(ctx, local, 600, { step = it }) { cloud -> KbAnswer.overviewPrompt(q, pool, if (cloud) 30_000 else 7_000) }
+                        reply = r
+                        return@runCatching KbAnswer.readOverview(r.text, pool)
+                    }
                     val terms = KbIndex.terms(ctx)
                     suspend fun find(text: String): List<Chunk> {
                         if (small) return KbSearch(pool, terms).find(text)
@@ -169,9 +182,12 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                     else {
                         var p = parts
                         while (p.size > 1 && GemmaSession.estimateTokens(KbAnswer.prompt(q, p, previous)) > 3300) p = p.dropLast(1)
-                        KbAnswer.read(OfflinePipeline.askGemma(ctx, KbAnswer.prompt(q, p, previous), 400) { step = it }, p)
+                        local = p.any { it.docId in own }
+                        val r = Assistant.ask(ctx, local, 400, { step = it }) { cloud -> KbAnswer.prompt(q, p, previous.takeIf { !cloud || last?.local != true }) }
+                        reply = r
+                        KbAnswer.read(r.text, p)
                     }
-                }.fold({ Turn(q, it) }, { Turn(q, null, it.message ?: "Ismeretlen hiba") })
+                }.fold({ Turn(q, it, null, reply?.engine, reply?.note, local) }, { Turn(q, null, it.message ?: "Ismeretlen hiba") })
             }
             turns = turns + turn
             step = null; asked = null
@@ -187,7 +203,11 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                 Text("Miben keressek: ${current.label}  ▾", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Text("A válasz a telefonon készül, internet nélkül. A Gemma tévedhet, az idézett szöveg a mérvadó.",
+                item { Text(when (settings?.procMode) {
+                    null -> ""
+                    hu.orajegyzet.data.ProcessingMode.OFFLINE -> "A válasz a telefonon készül, internet nélkül. A Gemma tévedhet, az idézett szöveg a mérvadó."
+                    else -> "A Beállítások szerint a Gemini válaszol: a kérdésed és a hozzá talált részletek a Google-höz mennek. A belsőnek jelölt iratokból a telefonon futó Gemma válaszol. Az idézett szöveg a mérvadó."
+                },
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(turns) { TurnCard(it) }
                 asked?.let { a -> item { Text(a, fontWeight = FontWeight.Bold) } }
@@ -243,6 +263,8 @@ private fun TurnCard(t: Turn) {
             SelectionContainer {
                 Column(Modifier.padding(12.dp)) {
                     Text(t.error?.let { "❌ $it" } ?: t.result!!.text)
+                    t.engine?.let { Text("Válaszolt: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    t.note?.let { Text("ℹ️ $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     t.result?.warning?.let { Text("⚠️ $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
                     val src = t.result?.sources.orEmpty()
                     if (src.isNotEmpty()) TextButton(onClick = { open = !open }) { Text(if (open) "Eredeti szöveg elrejtése" else "Eredeti szöveg (${src.size})") }

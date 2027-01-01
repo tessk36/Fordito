@@ -26,7 +26,8 @@ class GeminiHttpException(
 class GeminiPipeline(
     private val apiKey: String,
     private val model: String = "gemini-3.1-flash-lite",
-    private val baseUrl: String = BASE
+    private val baseUrl: String = BASE,
+    private val readSec: Long = 600
 ) : NotePipeline {
 
     private val http = OkHttpClient.Builder()
@@ -38,7 +39,7 @@ class GeminiPipeline(
             )
         }
         .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.MINUTES)
+        .readTimeout(readSec, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.MINUTES)
         .build()
 
@@ -152,8 +153,21 @@ class GeminiPipeline(
      * hogy a kért szerkezet (vezetői, jegyzőkönyv, teendők, részletes) ténylegesen érvényesüljön.
      */
     fun generateFreeText(instruction: String, text: String = "", system: String = SummaryStyles.SYSTEM): String {
+        return generateParts(system, JSONArray().put(JSONObject().put("text", if (text.isBlank()) instruction else "$instruction\n\nSzöveg:\n$text")))
+    }
+
+    /** Rövid, diktált kérdés leírása (1.5.8). Üres, ha nincs benne beszéd. */
+    fun transcribeShort(wav: ByteArray, glossary: String): String {
+        val task = "Írd le szó szerint a magyar nyelvű hangfelvételt, helyes írásjelekkel. A benne lévő kérdésre ne válaszolj, csak a leírt szöveget add vissza. " +
+            (if (glossary.isBlank()) "" else "Előforduló nevek, szakszavak: $glossary. ") + "Ha nincs benne érthető beszéd, csak ennyit írj: NINCS"
+        val t = generateParts("Pontos magyar leiratot készítesz.", JSONArray()
+            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", encodeBase64(wav))))
+            .put(JSONObject().put("text", task)))
+        return if (t.trim('.', ' ') == "NINCS") "" else t
+    }
+
+    private fun generateParts(system: String, parts: JSONArray): String {
         validateApiKey()
-        val userText = if (text.isBlank()) instruction else "$instruction\n\nSzöveg:\n$text"
         var lastError: Exception? = null
         for (m in modelsToTry()) {
             try {
@@ -162,7 +176,7 @@ class GeminiPipeline(
                         .put(JSONObject().put("text", system))))
                     .put("contents", JSONArray().put(JSONObject()
                         .put("role", "user")
-                        .put("parts", JSONArray().put(JSONObject().put("text", userText)))))
+                        .put("parts", parts)))
                     .put("generationConfig", JSONObject().put("temperature", 0.3))
                 val req = Request.Builder()
                     .url("$baseUrl/v1beta/models/$m:generateContent")

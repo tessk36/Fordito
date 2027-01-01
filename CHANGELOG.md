@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.8 teszt (versionCode 46) – Egy beállítás, minden funkció
+
+- A Beállításokban választott mód a Kérdezzre, a diktálásra és az adatlapokra is érvényes. Minden válasznál látszik, melyik motor készítette; ha a Gemini nem elérhető, a telefon válaszol, és ezt az app jelzi.
+- Belső irat: betöltéskor vagy az adatlapon jelölhető; a szövege Gemini módban is a telefonon marad.
+- A „Mindent” kérdésre áttekintést ad. A Gemini-beállítások gombjai nem törnek szét.
+
 ## 1.5.7 teszt (versionCode 45) – Saját diktálás
 
 - Mikrofongomb a Kérdezzben: a kérdést a telefonon futó Whisper írja le magyarul, a billentyűzet diktálása nélkül. A hang nem kerül lemezre tartósan, legfeljebb 28 másodperc.

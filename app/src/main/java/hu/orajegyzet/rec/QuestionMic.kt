@@ -55,6 +55,12 @@ class QuestionMic {
             return loud > RATE / 50
         }
 
+        /** Nyers hang WAV-fejléccel. */
+        fun wav(pcm: ByteArray): ByteArray = java.nio.ByteBuffer.allocate(44 + pcm.size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(36 + pcm.size); put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(1)
+            putInt(RATE); putInt(RATE * 2); putShort(2); putShort(16); put("data".toByteArray()); putInt(pcm.size); put(pcm)
+        }.array()
+
         /** A Whisper egy másodpercnél rövidebb hangot nem dolgoz fel: csenddel egészítjük ki. */
         fun padded(pcm: ByteArray): ByteArray = if (pcm.size >= RATE * 3) pcm else pcm.copyOf(RATE * 3)
     }

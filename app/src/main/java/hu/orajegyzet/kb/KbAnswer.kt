@@ -32,9 +32,12 @@ object KbAnswer {
 
     private val OVERVIEW = Regex("mirol szol|mi van ben|mi ez|mit tartalmaz|tartalm(a|at)( |$)|foglald ossze|osszefoglal|milyen (temak|fejezetek|reszek)|lenyege")
 
+    private val EVERYTHING = Regex("((mondj|mondjal|mesel[jt]) (el )?|irj (le )?)?mindent?( (erdekel|tudni akarok|rola|errol))?")
+
     /** Az egész anyagra vonatkozó kérdés („mi van benne?”), amelyre a kulcsszavas kereső nem tud mit találni (1.5.1). */
     fun isOverview(question: String): Boolean {
         val q = KbSearch.fold(question).replace(Regex("[^a-z0-9 ]"), " ").trim()
+        if (EVERYTHING.matches(q)) return true
         return KbSearch.tokens(q).isEmpty() || (OVERVIEW.containsMatchIn(q) && KbSearch.tokens(q).size <= 3)
     }
 
@@ -86,7 +89,7 @@ object KbAnswer {
         val strange = Regex("\\d+").findAll(CITE.replace(a, "")).map { it.value }.filter { it !in known }.distinct().toList()
         val warning = when {
             strange.isNotEmpty() -> "A válaszban olyan szám van (${strange.joinToString()}), amely a forrásban nem szerepel. Az idézetet vedd alapul."
-            cited.isEmpty() -> "A Gemma nem jelölte meg a forrást, a legközelebbi részek láthatók."
+            cited.isEmpty() -> "A válasz nem jelölte meg a forrást, a legközelebbi részek láthatók."
             else -> null
         }
         return Result(text, used, true, warning)

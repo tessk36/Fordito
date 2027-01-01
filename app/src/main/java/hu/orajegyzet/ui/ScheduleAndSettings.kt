@@ -394,9 +394,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 )
                                 ctx.startActivity(intent)
                             },
-                            modifier = Modifier.weight(1.2f)
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text("🔑 Generálás", fontSize = 12.sp)
+                            Text("Generálás", fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = {
@@ -406,15 +407,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     s = s.copy(geminiApiKey = clip)
                                 }
                             },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("📋 Beillesztés", fontSize = 12.sp)
+                            Text("Beillesztés", fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { s = s.copy(geminiApiKey = "") },
-                            modifier = Modifier.weight(0.8f)
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text("🗑️ Törlés", fontSize = 12.sp)
+                            Text("Törlés", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                     Text(

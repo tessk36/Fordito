@@ -23,7 +23,9 @@ data class DocEntity(
     /** A felhasználó jóváhagyta az adatlapot; addig a Besorolatlan listában van. */
     val confirmed: Boolean,
     /** Az eredeti fájl helye a telefonon, ha onnan megnyitható (1.5.3). */
-    @ColumnInfo(defaultValue = "") val uri: String = ""
+    @ColumnInfo(defaultValue = "") val uri: String = "",
+    /** Belső irat (1.5.8): a szövege Gemini módban sem hagyja el a telefont. */
+    @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false
 )
 
 @Entity(tableName = "kb_parts", primaryKeys = ["docId", "ord"])
@@ -86,6 +88,12 @@ const val KB_INDEX_SQL = "CREATE VIRTUAL TABLE IF NOT EXISTS kb_index USING fts4
 
 val MIGRATION_7_8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE `kb_docs` ADD COLUMN `uri` TEXT NOT NULL DEFAULT ''")
+}
+
+const val KB_LOCAL_SQL = "ALTER TABLE `kb_docs` ADD COLUMN `localOnly` INTEGER NOT NULL DEFAULT 0"
+
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) = db.execSQL(KB_LOCAL_SQL)
 }
 
 /** Új telepítésnél és frissítésnél is létrejön az index. */

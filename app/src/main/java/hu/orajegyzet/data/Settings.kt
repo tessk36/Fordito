@@ -70,9 +70,9 @@ enum class Mode { OFFLINE, ONLINE, AUTO }
 
 /** 1.3: az egyetlen döntés arról, mi hagyhatja el a telefont a feldolgozás során. */
 enum class ProcessingMode(val label: String, val description: String) {
-    OFFLINE("Offline", "Leirat: Whisper · Összefoglaló: Gemma. A feldolgozáshoz semmi nem hagyja el a telefont."),
-    HYBRID("Vegyes", "Leirat: Whisper · Összefoglaló: Gemini. Csak a leirat szövege megy fel, a hang nem."),
-    ONLINE("Online", "Leirat és összefoglaló: Gemini. A hangfelvétel is felkerül a Google szerverére.");
+    OFFLINE("Offline", "Mindent a telefon végez (Whisper és Gemma): leirat, összefoglaló, Kérdezz, diktálás, adatlapok. Semmi nem hagyja el a telefont."),
+    HYBRID("Vegyes", "A hangot a telefon írja le (Whisper), minden mást a Gemini végez: összefoglaló, Kérdezz, adatlapok. Csak szöveg megy fel, a hang nem."),
+    ONLINE("Online", "Mindent a Gemini végez: leirat, összefoglaló, Kérdezz, diktálás, adatlapok. A hang is felkerül a Google szerverére.");
 
     companion object {
         /** Átállás a korábbi „Alap elemző” + „Adatvédelmi zár” beállításokról. */

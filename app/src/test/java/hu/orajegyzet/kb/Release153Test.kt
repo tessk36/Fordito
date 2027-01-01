@@ -59,6 +59,23 @@ class Release153Test {
         assertEquals(listOf(48_000, 64_000), listOf(m.padded(ByteArray(10)).size, m.padded(ByteArray(64_000)).size))
     }
 
+    @Test fun internalDocumentsStayOnThePhone() {
+        val w = hu.orajegyzet.ai.Assistant::whyLocal; val s = hu.orajegyzet.ai.EngineRouting.Step.GEMINI
+        assertTrue(w(s, true)!!.startsWith("Belsőnek jelölt")); assertEquals(null, w(s, false))
+        assertEquals(null, w(hu.orajegyzet.ai.EngineRouting.Step.LOCAL, true))
+        assertTrue(w(hu.orajegyzet.ai.EngineRouting.Step.WAIT_NETWORK, false)!!.contains("hálózat"))
+    }
+
+    @Test fun everythingIsAnOverview() {
+        for (q in listOf("Mindent", "Mondj el mindent!", "Minden érdekel")) assertTrue(q, KbAnswer.isOverview(q))
+        for (q in listOf("Mindent aláírt Kovács?", "Ki felel mindenért?")) assertFalse(q, KbAnswer.isOverview(q))
+    }
+
+    @Test fun wavHeaderIsCorrect() {
+        val w = hu.orajegyzet.rec.QuestionMic.wav(ByteArray(100))
+        assertEquals(144, w.size); assertEquals("RIFF", String(w, 0, 4)); assertEquals("data", String(w, 36, 4)); assertEquals(100, w[40].toInt())
+    }
+
     @Test fun tableRowsStayTogether() {
         val c = Chunker.document("d", "X", (1..60).joinToString("\n") { "Fokozat $it | ${it * 1000} Ft | ${it} év" })
         assertTrue(c.size > 1); assertTrue(c.all { k -> k.text.lines().all { it.matches(Regex("Fokozat \\d+ \\| \\d+ Ft \\| \\d+ év")) } })
