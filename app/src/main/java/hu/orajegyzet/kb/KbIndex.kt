@@ -3,7 +3,6 @@ package hu.orajegyzet.kb
 import android.content.Context
 import hu.orajegyzet.ai.SpellChecker
 import hu.orajegyzet.data.Db
-import hu.orajegyzet.data.DocTerms
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
@@ -19,10 +18,21 @@ object KbIndex {
         return Terms { w -> if (cache.size > 80_000) cache.clear(); cache.getOrPut(w) { SpellChecker.stems(app, w) } }
     }
 
-    suspend fun put(ctx: Context, docId: String, chunks: List<Chunk>) {
+    fun put(ctx: Context, docId: String, chunks: List<Chunk>) {
         val t = terms(ctx)
-        Db.get(ctx).kbDao().replaceTerms(docId, chunks.mapIndexed { i, c -> DocTerms(docId, i, KbSearch.indexTerms(c, t).joinToString(" ")) })
+        val rows = chunks.map { KbSearch.indexTerms(it, t).joinToString(" ") }
+        val db = Db.get(ctx).openHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("DELETE FROM kb_index WHERE docId = ?", arrayOf<Any?>(docId))
+            rows.forEachIndexed { i, r -> db.execSQL("INSERT INTO kb_index(docId, ord, terms) VALUES (?, ?, ?)", arrayOf<Any?>(docId, i, r)) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
+
+    fun drop(ctx: Context, docId: String) = Db.get(ctx).openHelper.writableDatabase.execSQL("DELETE FROM kb_index WHERE docId = ?", arrayOf<Any?>(docId))
+    fun clear(ctx: Context) = Db.get(ctx).openHelper.writableDatabase.execSQL("DELETE FROM kb_index")
+    fun rows(ctx: Context): Int = Db.get(ctx).openHelper.readableDatabase.query("SELECT COUNT(*) FROM kb_index").use { it.moveToFirst(); it.getInt(0) }
 
     class Hits(val parts: List<Pair<String, Int>>, val stats: KbStats)
 

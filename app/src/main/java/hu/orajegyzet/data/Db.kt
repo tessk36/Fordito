@@ -284,8 +284,7 @@ interface AiReportDao {
         DocEntity::class,
         DocPart::class,
         TopicEntity::class,
-        DocLink::class,
-        DocTerms::class
+        DocLink::class
     ],
     version = 8,
     exportSchema = true
@@ -329,6 +328,7 @@ abstract class Db : RoomDatabase() {
         fun get(ctx: Context): Db = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, Db::class.java, "orajegyzet.db")
                 .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addCallback(KB_INDEX_CALLBACK)
                 .build().also { inst = it }
         }
 
@@ -341,6 +341,7 @@ abstract class Db : RoomDatabase() {
             db.projectDao().deleteAll()
             db.lessonDao().deleteAll()
             db.kbDao().clear()
+            hu.orajegyzet.kb.KbIndex.clear(ctx)
             java.io.File(ctx.filesDir, "kb").deleteRecursively()
             ProjectSeed.seedIfNeeded(ctx)
         }

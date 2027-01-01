@@ -12,9 +12,9 @@ class Release152Test {
         val f = listOf("schemas", "app/schemas").map { File(it, "hu.orajegyzet.data.Db/8.json") }.first { it.exists() }
         val e = JSONObject(f.readText()).getJSONObject("database").getJSONArray("entities")
         val kb = (0 until e.length()).map { e.getJSONObject(it) }.filter { it.getString("tableName").startsWith("kb_") }
-        assertEquals(5, kb.size)
+        assertEquals(4, kb.size)
         val added = ", `uri` TEXT NOT NULL DEFAULT ''"
-        val expected = KB_SQL.map { if ("`kb_docs`" in it) it.replace(", PRIMARY KEY", "$added, PRIMARY KEY") else it } + hu.orajegyzet.data.KB_SQL_8[1]
+        val expected = KB_SQL.map { if ("`kb_docs`" in it) it.replace(", PRIMARY KEY", "$added, PRIMARY KEY") else it }
         assertEquals(expected.toSet(), kb.map { it.getString("createSql").replace("\${TABLE_NAME}", it.getString("tableName")) }.toSet())
         assertTrue(kb.all { (it.optJSONArray("indices")?.length() ?: 0) == 0 })
     }

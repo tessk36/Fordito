@@ -125,7 +125,7 @@ private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<P
 
     if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Dokumentum törlése") },
         text = { Text("„${d.title}” kikerül az appból. Az eredeti fájlod megmarad.") },
-        confirmButton = { TextButton(onClick = { scope.launch { dao.delete(d.id); onClose() } }) { Text("Törlés") } },
+        confirmButton = { TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { Library.delete(ctx, d.id) }; onClose() } }) { Text("Törlés") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Mégse") } })
     else AlertDialog(onDismissRequest = onClose, title = { Text("Adatlap") },
         confirmButton = { Button(onClick = {

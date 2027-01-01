@@ -105,6 +105,8 @@ object Library {
         return id
     }
 
+    suspend fun delete(ctx: Context, id: String) { Db.get(ctx).kbDao().delete(id); KbIndex.drop(ctx, id) }
+
     private suspend fun topicNames(dao: KbDao, id: String): List<String> {
         val t = dao.topicsOnce().associateBy { it.id.toString() }
         return dao.linksOf(id).filter { it.kind == "topic" }.mapNotNull { t[it.targetId]?.name }
@@ -119,9 +121,9 @@ object Library {
             adoptOldFiles(app)
             lock.withLock {
                 val dao = Db.get(app).kbDao(); val prefs = app.getSharedPreferences("kb", Context.MODE_PRIVATE)
-                if (prefs.getInt("index", 0) == KbIndex.VERSION && dao.termRows() == dao.partRows()) return@withLock
+                if (prefs.getInt("index", 0) == KbIndex.VERSION && KbIndex.rows(app) == dao.partRows()) return@withLock
                 val docs = dao.docsOnce()
-                dao.clearTerms()
+                KbIndex.clear(app)
                 docs.forEachIndexed { i, d -> step.value = "Kereső felépítése: ${i + 1}/${docs.size}"; reindex(app, d) }
                 prefs.edit().putInt("index", KbIndex.VERSION).apply()
                 step.value = null
