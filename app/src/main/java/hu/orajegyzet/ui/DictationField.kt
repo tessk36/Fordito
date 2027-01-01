@@ -33,6 +33,8 @@ fun DictationField(value: String, onChange: (String) -> Unit, hint: String, modi
                 background = null
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
                 maxLines = 4
+                // magyar nyelvet kér a billentyűzettől (1.5.6); hogy a diktálás is követi-e, a billentyűzeten múlik
+                imeHintLocales = android.os.LocaleList(java.util.Locale.forLanguageTag("hu-HU"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 val p = (14 * resources.displayMetrics.density).toInt()
                 setPadding(p, p, p, p)

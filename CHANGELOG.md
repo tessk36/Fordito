@@ -1,5 +1,9 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.6 teszt (versionCode 44)
+
+- A kérdésmező magyar nyelvet kér a billentyűzettől, hogy a diktálás ne más nyelven figyeljen.
+
 ## 1.5.5 teszt (versionCode 43) – Zárolás
 
 - Megnyitáskor és egy perc távollét után ujjlenyomat vagy a telefon képernyőzára kell. Alapból be van kapcsolva; a kikapcsolásához is azonosítás kell.
