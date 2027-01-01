@@ -630,6 +630,24 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
+                val lockOn by remember { Settings.lockFlow(ctx) }.collectAsState(initial = true)
+                val canLock = AppLock.available(ctx)
+                Card {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Zárolás", fontWeight = FontWeight.Medium)
+                            Text(if (canLock) "Megnyitáskor ujjlenyomat vagy a telefon PIN-kódja kell. Egy perc távollét után újra kéri."
+                                else "Ehhez előbb állíts be képernyőzárat a telefonon.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                        Switch(checked = lockOn && canLock, enabled = canLock, onCheckedChange = { on ->
+                            if (on) { AppLock.unlocked(); scope.launch { Settings.setLock(ctx, true) } }
+                            else AppLock.authenticate(ctx, "Zárolás kikapcsolása") { e -> if (e == null) scope.launch { Settings.setLock(ctx, false) } }
+                        })
+                    }
+                }
+            }
+            item {
                 Button(onClick = {
                     scope.launch {
                         try {

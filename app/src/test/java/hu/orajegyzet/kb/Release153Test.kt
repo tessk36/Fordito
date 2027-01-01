@@ -47,6 +47,11 @@ class Release153Test {
         for (q in listOf("Ki mit vállalt és ki mit kért?", "Mikor?", "Nem, nem ezt kérdeztem.")) assertEquals(q, KbAnswer.withoutRepeats(q))
     }
 
+    @Test fun lockReturnsAfterAMinuteAway() {
+        val e = hu.orajegyzet.ui.AppLock::expired
+        assertEquals(listOf(false, false, true, true), listOf(e(0, 999_999), e(1_000, 60_999), e(1_000, 61_000), e(1_000, 999_999)))
+    }
+
     @Test fun tableRowsStayTogether() {
         val c = Chunker.document("d", "X", (1..60).joinToString("\n") { "Fokozat $it | ${it * 1000} Ft | ${it} év" })
         assertTrue(c.size > 1); assertTrue(c.all { k -> k.text.lines().all { it.matches(Regex("Fokozat \\d+ \\| \\d+ Ft \\| \\d+ év")) } })

@@ -143,6 +143,7 @@ object Settings {
     private val DHOUR = intPreferencesKey("dhour")
     private val GEMMA_MODEL_NAME = stringPreferencesKey("gemma_model_name")
     private val SCHOOL_MODE = booleanPreferencesKey("school_mode")
+    private val APP_LOCK = booleanPreferencesKey("app_lock")
     private val PREFER_GEMINI = booleanPreferencesKey("prefer_gemini")
     private val PROC_MODE = stringPreferencesKey("processing_mode")
     private val SUMMARY_ON = booleanPreferencesKey("summary_enabled")
@@ -211,6 +212,10 @@ object Settings {
             geminiModelsCache = p[GEMINI_MODELS_CACHE] ?: ""
         )
     }
+
+    /** Zárolás (1.5.5): alapból be; azonnal mentődik, nem a Mentés gombbal. */
+    fun lockFlow(ctx: Context): Flow<Boolean> = ctx.ds.data.map { it[APP_LOCK] ?: true }
+    suspend fun setLock(ctx: Context, on: Boolean) { ctx.ds.edit { it[APP_LOCK] = on } }
 
     suspend fun get(ctx: Context): AppSettings = flow(ctx).first()
 

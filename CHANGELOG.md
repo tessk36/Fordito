@@ -1,5 +1,10 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.5 teszt (versionCode 43) – Zárolás
+
+- Megnyitáskor és egy perc távollét után ujjlenyomat vagy a telefon képernyőzára kell. Alapból be van kapcsolva; a kikapcsolásához is azonosítás kell.
+- Az alkalmazásváltóban nem látszik a tartalom. A felvétel és a feldolgozás zárolva is fut.
+
 ## 1.5.4 teszt (versionCode 42) – Diktálás a Kérdezzben
 
 - A kérdésmező az Android saját szövegmezője, hogy a diktálás ne írja be többször ugyanazt; a megismételt kérdést az app küldéskor is egyre vonja össze.

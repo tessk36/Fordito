@@ -10,11 +10,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import hu.orajegyzet.rec.RecordingService
+import hu.orajegyzet.ui.AppLock
 import hu.orajegyzet.ui.HistoryScreen
+import hu.orajegyzet.ui.LockScreen
 import hu.orajegyzet.ui.NoteDetailScreen
 import hu.orajegyzet.ui.ProjectAssistantScreen
 import hu.orajegyzet.ui.ScheduleScreen
@@ -48,8 +52,14 @@ class MainActivity : ComponentActivity() {
             // borostyán (helyben); Gemini = hűvös zöld (felhő).
             val online = settings.procMode == hu.orajegyzet.data.ProcessingMode.ONLINE
 
+            // null: a beállítás még nem olvasódott be, addig sem látszik tartalom
+            val lockOn by remember { hu.orajegyzet.data.Settings.lockFlow(applicationContext) }.collectAsState(initial = null)
+            val closed = AppLock.locked && lockOn != false && AppLock.available(this)
+            LaunchedEffect(lockOn) { lockOn?.let { AppLock.hideInRecents(this@MainActivity, it) } }
+
             hu.orajegyzet.ui.OraJegyzetTheme(online = online) {
-                Surface(color = MaterialTheme.colorScheme.background) {
+                if (closed && lockOn == true) LockScreen(this)
+                Surface(Modifier.drawWithContent { if (!closed) drawContent() }, color = MaterialTheme.colorScheme.background) {
                     val nav = rememberNavController()
                     NavHost(navController = nav, startDestination = "welcome") {
                         composable("welcome") {
@@ -103,6 +113,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() { super.onStart(); AppLock.returned() }
+
+    override fun onStop() { AppLock.left(); super.onStop() }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
