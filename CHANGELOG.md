@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.10 teszt (versionCode 48) – Hosszú kérdések
+
+- Hosszú, több feltételt felsoroló kérdésnél is talál részleteket a kereső; eddig ilyenkor tévesen azt írta, hogy nem talált semmit.
+- Ha a kérdezett esetre nincs külön szabály, ezt kimondja, és a legközelebbi szabályozott esetet írja le.
+- A Gemini több részletből dolgozhat (16), a Gemma továbbra is az első néhányból.
+
 ## 1.5.9 teszt (versionCode 47) – Nevek elrejtése a Gemini elől
 
 - Nevek, e-mail-címek, telefonszámok és azonosítók helyett jelek mennek a Geminihez (SZEMÉLY1, TELEFON1); a válaszba a telefon írja vissza az eredetit, a mondathoz illő raggal. Alapból be van kapcsolva, saját listával bővíthető.

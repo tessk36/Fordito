@@ -76,6 +76,18 @@ class Release153Test {
         assertEquals(144, w.size); assertEquals("RIFF", String(w, 0, 4)); assertEquals("data", String(w, 36, 4)); assertEquals(100, w[40].toInt())
     }
 
+    /** Hosszú, több feltételt felsoroló kérdés, amelynek egyik szava („szerviz”) nincs is az iratban (1.5.10). */
+    @Test fun aLongQuestionStillFindsTheNearestRules() {
+        fun c(n: Int, t: String) = Chunk("d1", "Gépjármű szabályzat", "$n. §", t)
+        val parts = listOf(c(3, "A szolgálati autó tervezett karbantartását a flottakezelő osztályvezetője hagyja jóvá, legalább öt munkanappal előre."),
+            c(4, "Rendkívüli javításnak számít az azonnali beavatkozást igénylő hiba elhárítása. A soron kívüli javítást az igazgatóhelyettes engedélyezi."),
+            c(6, "Gumicsere munkaidőben is végezhető, ha az autó leállítása két óránál nem hosszabb."), c(8, "A magáncélú használatért kilométerenként 120 forintot kell fizetni.")) +
+            (9..40).map { c(it, "A $it. mellékletben felsorolt nyomtatványt évente egyszer kell kitölteni és irattárba helyezni.") }
+        val r = KbSearch(parts).find("Munkaidőben soron kívüli szerviz jóváhagyását ki végzi. A kocsi leállításával nem jár.", 5, 5)
+        assertEquals(setOf("4. §", "6. §"), r.take(2).map { it.section }.toSet())
+        assertTrue(KbSearch(parts).find("Mennyi a havi telefonkeret külföldön élő rokonoknak ünnepnapokon?").isEmpty())
+    }
+
     @Test fun tableRowsStayTogether() {
         val c = Chunker.document("d", "X", (1..60).joinToString("\n") { "Fokozat $it | ${it * 1000} Ft | ${it} év" })
         assertTrue(c.size > 1); assertTrue(c.all { k -> k.text.lines().all { it.matches(Regex("Fokozat \\d+ \\| \\d+ Ft \\| \\d+ év")) } })

@@ -172,20 +172,22 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                     }
                     val terms = KbIndex.terms(ctx)
                     suspend fun find(text: String): List<Chunk> {
-                        if (small) return KbSearch(pool, terms).find(text)
+                        if (small) return KbSearch(pool, terms).find(text, 16, 16)
                         val (docParts, stats) = Library.candidates(ctx, text, d, topicNames)
-                        return KbSearch(docParts + noteParts, terms, stats).find(text)
+                        return KbSearch(docParts + noteParts, terms, stats).find(text, 16, 16)
                     }
                     val whole = small && pool.sumOf { it.text.length } < 9_000
                     val parts = if (whole) pool else find(q).ifEmpty { previous?.let { find("$it $q") } ?: emptyList() }
-                    if (parts.isEmpty()) KbAnswer.read("", emptyList())
+                    if (parts.isEmpty()) KbAnswer.Result("A kereső nem talált ehhez illő részt. Próbáld más vagy kevesebb szóval, ahogy az iratban állhat.", emptyList(), false)
                     else {
-                        var p = parts
+                        // a Gemma az első néhány részt kapja, a Gemini többet; belső irat része a Geminihez nem kerülhet
+                        var p = if (whole) parts else parts.take(5)
                         while (p.size > 1 && GemmaSession.estimateTokens(KbAnswer.prompt(q, p, previous)) > 3300) p = p.dropLast(1)
                         local = p.any { it.docId in own }
-                        val r = Assistant.ask(ctx, local, 400, { step = it }) { cloud -> KbAnswer.prompt(q, p, previous.takeIf { !cloud || last?.local != true }) }
+                        val open = parts.filter { it.docId !in own }
+                        val r = Assistant.ask(ctx, local, 400, { step = it }) { cloud -> KbAnswer.prompt(q, if (cloud) open else p, previous.takeIf { !cloud || last?.local != true }, cloud) }
                         reply = r
-                        KbAnswer.read(r.text, p)
+                        KbAnswer.read(r.text, if (r.engine == Assistant.GEMINI) open else p)
                     }
                 }.fold({ Turn(q, it, null, reply?.engine, reply?.note, local) }, { Turn(q, null, it.message ?: "Ismeretlen hiba") })
             }

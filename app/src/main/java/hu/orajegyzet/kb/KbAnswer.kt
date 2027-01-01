@@ -6,10 +6,21 @@ object KbAnswer {
 
     data class Result(val text: String, val sources: List<Chunk>, val found: Boolean, val warning: String? = null)
 
-    fun prompt(question: String, parts: List<Chunk>, previous: String? = null): String = buildString {
+    /**
+     * Iratoknál (1.5.10), ha a kérdezett esetre nincs külön szabály, a legközelebbit kérjük. Mérés a Gemma E4B-vel, 21 kérdéssel: a régi
+     * utasítás két megválaszolható kérdésre írta, hogy nincs benne, az új egyre sem; jegyzeteknél viszont a régi volt teljesebb.
+     */
+    fun prompt(question: String, parts: List<Chunk>, previous: String? = null, cloud: Boolean = false): String = buildString {
+        val rules = parts.count { !it.docId.startsWith("n") } * 2 > parts.size
         append("Az alábbi számozott részletekből válaszolj a kérdésre. Csak azt írd, ami a részletekben szerepel; a neveket, számokat és dátumokat ")
-        append("pontosan vedd át. A kivételeket és feltételeket is írd le. Legfeljebb 3 rövid mondat, a végén szögletes zárójelben a felhasznált részlet ")
-        append("száma, például [2]. Ha a részletekben nincs benne a válasz, csak ennyit írj: $NOT_FOUND\n")
+        append("pontosan vedd át. A kivételeket és feltételeket is írd le. ")
+        append(if (cloud) "Először egy-két mondatban a lényeg, utána ha kell, legfeljebb 6 rövid pont. Minden állítás végén szögletes zárójelben a felhasznált részlet "
+            else "Legfeljebb ${if (rules) 4 else 3} rövid mondat, a végén szögletes zárójelben a felhasznált részlet ")
+        append("száma, például [2]. ")
+        if (rules) append("Ha a kérdezett esetre nincs külön szabály, de a részletek egy hasonló esetet szabályoznak, ezt mondd ki, és írd le " +
+            (if (cloud) "az összes hasonló esetet és a köztük lévő különbséget" else "a hasonló esetet") + ": „Erre nincs külön szabály. A legközelebbi: …” " +
+            "Ha a részletek nem a kérdés tárgyáról szólnak, csak ennyit írj: $NOT_FOUND\n")
+        else append("Ha a részletekben nincs benne a válasz, csak ennyit írj: $NOT_FOUND\n")
         parts.forEachIndexed { i, c -> append("\n[${i + 1}] ${c.title}${if (c.section.isEmpty()) "" else ", ${c.section}"}:\n${c.text.trim()}\n") }
         if (previous != null) append("\nElőző kérdés: $previous\n")
         append("\nKérdés: $question")

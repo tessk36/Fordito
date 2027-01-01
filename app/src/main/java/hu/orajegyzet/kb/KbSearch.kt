@@ -26,24 +26,32 @@ class KbSearch(private val chunks: List<Chunk>, private val terms: Terms = Terms
 
     private fun idf(t: String): Double = (df[t] ?: 0).let { ln(1 + (count - it + 0.5) / (it + 0.5)) }.coerceAtLeast(0.0)
 
-    /** A legjobb részek; üres, ha a kérdés lényeges szavainak kevesebb mint harmada fordul elő. */
+    /**
+     * A legjobb részek. Elöl azok állnak, amelyekben a kérdés lényeges szavainak legalább harmada szerepel. Hosszú, több feltételt
+     * felsoroló kérdésnél ilyen gyakran nincs; akkor a két közös szót tartalmazó részek jönnek (1.5.10), és a modell dönti el, illenek-e.
+     */
     fun find(query: String, limit: Int = 5, perDoc: Int = 4): List<Chunk> {
         val q = terms.groups(query).distinct()
         if (q.isEmpty()) return emptyList()
-        val weight = q.associateWith { g -> g.filter { it in df }.maxOfOrNull { idf(it) } ?: idf(g.first()) }
+        // az anyagban sehol elő nem forduló szó ne húzza le a többit
+        val absent = ln(1 + (count + 0.5) / 0.5) / 2
+        val weight = q.associateWith { g -> g.filter { it in df }.maxOfOrNull { idf(it) } ?: absent }
         val total = weight.values.sum()
         val used = HashMap<String, Int>()
-        return indexed.indices.mapNotNull { i ->
-            val e = indexed[i]
-            val hits = q.filter { g -> g.any { it in e.tf } }
-            if (hits.isEmpty() || hits.sumOf { weight.getValue(it) } < total * MIN_COVER) return@mapNotNull null
+        val hitsOf = indexed.map { e -> q.filter { g -> g.any { it in e.tf } } }
+        val covered = indexed.indices.filter { i -> hitsOf[i].isNotEmpty() && hitsOf[i].sumOf { weight.getValue(it) } >= total * MIN_COVER }
+        val chosen = covered + if (q.size < LONG || covered.size >= limit) emptyList() else indexed.indices.filter { it !in covered && hitsOf[it].size >= 2 }
+        val first = covered.toSet()
+        return chosen.map { i ->
+            val e = indexed[i]; val hits = hitsOf[i]
             i to hits.flatten().distinct().filter { it in e.tf }.sumOf { t -> val f = e.tf.getValue(t); idf(t) * f * 2.4 / (f + 1.4 * (0.25 + 0.75 * e.len / avg)) }
-        }.sortedByDescending { it.second }.map { chunks[it.first] }
+        }.sortedWith(compareByDescending<Pair<Int, Double>> { it.first in first }.thenByDescending { it.second }).map { chunks[it.first] }
             .filter { c -> (used[c.docId] ?: 0) < perDoc && used.merge(c.docId, 1, Int::plus) != null }.take(limit)
     }
 
     companion object {
         private const val MIN_COVER = 0.34
+        private const val LONG = 4
         /** A cím kétszeres, a szakaszcím egyszeres súllyal is beleszámít. */
         fun indexTerms(c: Chunk, terms: Terms): List<String> =
             terms.flat(c.title).let { it + it } + terms.flat(c.section) + terms.flat(c.keys) + terms.flat(c.text)
