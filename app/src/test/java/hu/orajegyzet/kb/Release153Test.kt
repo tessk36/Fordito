@@ -41,6 +41,12 @@ class Release153Test {
         assertEquals(listOf("1. § · 1. oldal", "2. § · 1. oldal"), c.map { it.section })
     }
 
+    @Test fun repeatedDictationIsAskedOnce() {
+        assertEquals("Kik szerepeltek a jegyzetben?", KbAnswer.withoutRepeats("Kik szerepeltek a jegyzetben? Kik szerepeltek a jegyzetben? Kik szerepeltek a jegyzetben?"))
+        assertEquals("kik voltak ott", KbAnswer.withoutRepeats("kik voltak ott Kik voltak ott?"))
+        for (q in listOf("Ki mit vállalt és ki mit kért?", "Mikor?", "Nem, nem ezt kérdeztem.")) assertEquals(q, KbAnswer.withoutRepeats(q))
+    }
+
     @Test fun tableRowsStayTogether() {
         val c = Chunker.document("d", "X", (1..60).joinToString("\n") { "Fokozat $it | ${it * 1000} Ft | ${it} év" })
         assertTrue(c.size > 1); assertTrue(c.all { k -> k.text.lines().all { it.matches(Regex("Fokozat \\d+ \\| \\d+ Ft \\| \\d+ év")) } })

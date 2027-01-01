@@ -1,5 +1,10 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.4 teszt (versionCode 42) – Diktálás a Kérdezzben
+
+- A kérdésmező az Android saját szövegmezője, hogy a diktálás ne írja be többször ugyanazt; a megismételt kérdést az app küldéskor is egyre vonja össze.
+- Várakozás közben is látszik a kérdés és a beviteli mező.
+
 ## 1.5.3 teszt (versionCode 41) – Nagy tudásbázis
 
 - **Kereső:** magyar szótári szótő (Hunspell), elváló igekötő („vehetem át” → átvétel), „meddig” → határidő; az index a lemezen van (SQLite FTS4), ezért sok tankönyv és szabályzat mellett is használható.

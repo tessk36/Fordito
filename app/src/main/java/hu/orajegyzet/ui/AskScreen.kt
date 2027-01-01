@@ -48,6 +48,8 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
     var turns by remember { mutableStateOf<List<Turn>>(emptyList()) }
     var question by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var step by remember { mutableStateOf<String?>(null) }
+    /** A folyamatban lévő kérdés, hogy várakozás közben is látszódjon. */
+    var asked by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
 
     fun noteName(n: Note) = n.docCode.substringAfter('-').ifBlank { n.dateIso } + " · " + n.subject
@@ -65,18 +67,18 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
 
     LaunchedEffect(Unit) { Library.ensureIndex(ctx) }
     val libStep by Library.step.collectAsState()
-    LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size) }
+    LaunchedEffect(turns.size, asked) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size + if (asked != null) 1 else 0) }
 
     fun noteChunks(n: Note) = Chunker.note("n${n.id}", "${n.subject} (${n.dateIso}, ${n.docCode})", n.summary,
         SummaryTidy.prepare(SpellFix.resolved(n.transcript)))
 
     fun ask() {
-        val q = question.trim()
+        val q = KbAnswer.withoutRepeats(question.trim())
         if (q.isEmpty() || step != null) return
         val previous = turns.lastOrNull()?.question
         val where = current.key
         question = ""
-        step = "Keresés…"
+        step = "Keresés…"; asked = q
         scope.launch {
             val turn = withContext(Dispatchers.IO) {
                 runCatching {
@@ -122,22 +124,15 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                 }.fold({ Turn(q, it) }, { Turn(q, null, it.message ?: "Ismeretlen hiba") })
             }
             turns = turns + turn
-            step = null
+            step = null; asked = null
         }
     }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Kérdezz") }, navigationIcon = { TextButton(onClick = onBack) { Text("‹ Vissza") } },
-            actions = { TextButton(onClick = onOpenDocs) { Text("Dokumentumtár") } }) },
-        bottomBar = {
-            Row(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(question, { question = it }, modifier = Modifier.weight(1f), placeholder = { Text("Mit szeretnél tudni?") }, maxLines = 4)
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { ask() }, enabled = step == null && question.isNotBlank()) { Text("Küldés") }
-            }
-        }
+            actions = { TextButton(onClick = onOpenDocs) { Text("Dokumentumtár") } }) }
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
+        Column(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize().imePadding()) {
             OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Text("Miben keressek: ${current.label}  ▾", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
@@ -145,7 +140,13 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                 item { Text("A válasz a telefonon készül, internet nélkül. A Gemma tévedhet, az idézett szöveg a mérvadó.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(turns) { TurnCard(it) }
+                asked?.let { a -> item { Text(a, fontWeight = FontWeight.Bold) } }
                 (step ?: libStep)?.let { s -> item { ProcessingIndicator(label = s) } }
+            }
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                DictationField(question, { question = it }, "Mit szeretnél tudni?", Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { ask() }, enabled = step == null && question.isNotBlank()) { Text("Küldés") }
             }
         }
     }

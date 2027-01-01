@@ -59,6 +59,15 @@ object KbAnswer {
             if (strange.isEmpty()) null else "Olyan szám van benne (${strange.joinToString()}), amely a forrásban nem szerepel.")
     }
 
+    /** „Kik voltak ott? Kik voltak ott?” → egyszer: a diktálás néha többször is beírja ugyanazt (1.5.4). */
+    fun withoutRepeats(text: String): String {
+        val words = text.trim().split(Regex("\\s+"))
+        fun key(w: String) = KbSearch.fold(w).filter { it.isLetterOrDigit() }
+        val k = words.map(::key)
+        for (n in 2..words.size / 2) if (words.size % n == 0 && k.indices.all { k[it] == k[it % n] }) return words.take(n).joinToString(" ")
+        return text.trim()
+    }
+
     private val CITE = Regex("\\[(\\d{1,2}(?:\\s*,\\s*\\d{1,2})*)\\]")
 
     fun read(answer: String, parts: List<Chunk>): Result {
