@@ -24,13 +24,13 @@ object KbIndex {
         val db = Db.get(ctx).openHelper.writableDatabase
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM kb_index WHERE docId = ?", arrayOf<Any?>(docId))
-            rows.forEachIndexed { i, r -> db.execSQL("INSERT INTO kb_index(docId, ord, terms) VALUES (?, ?, ?)", arrayOf<Any?>(docId, i, r)) }
+            db.execSQL("DELETE FROM kb_index WHERE src = ?", arrayOf<Any?>(docId))
+            rows.forEachIndexed { i, r -> db.execSQL("INSERT INTO kb_index(src, ord, terms) VALUES (?, ?, ?)", arrayOf<Any?>(docId, i, r)) }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
 
-    fun drop(ctx: Context, docId: String) = Db.get(ctx).openHelper.writableDatabase.execSQL("DELETE FROM kb_index WHERE docId = ?", arrayOf<Any?>(docId))
+    fun drop(ctx: Context, docId: String) = Db.get(ctx).openHelper.writableDatabase.execSQL("DELETE FROM kb_index WHERE src = ?", arrayOf<Any?>(docId))
     fun clear(ctx: Context) = Db.get(ctx).openHelper.writableDatabase.execSQL("DELETE FROM kb_index")
     fun rows(ctx: Context): Int = Db.get(ctx).openHelper.readableDatabase.query("SELECT COUNT(*) FROM kb_index").use { it.moveToFirst(); it.getInt(0) }
 
@@ -42,7 +42,7 @@ object KbIndex {
         if (words.isEmpty()) return Hits(emptyList(), KbStats(0, emptyMap(), 0.0))
         val best = ArrayList<Triple<Double, String, Int>>()
         var n = 0; var avg = 0.0; val df = HashMap<String, Int>()
-        Db.get(ctx).openHelper.readableDatabase.query("SELECT docId, ord, matchinfo(kb_index, 'pcnalx') FROM kb_index WHERE terms MATCH ?",
+        Db.get(ctx).openHelper.readableDatabase.query("SELECT src, ord, matchinfo(kb_index, 'pcnalx') FROM kb_index WHERE terms MATCH ?",
             arrayOf<Any?>(words.joinToString(" OR "))).use { c ->
             while (c.moveToNext()) {
                 val m = MatchInfo(c.getBlob(2))

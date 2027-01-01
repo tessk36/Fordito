@@ -16,11 +16,13 @@ class Terms(private val stem: (String) -> List<String>) {
                 val next = listOfNotNull(words.getOrNull(i + 1), words.getOrNull(i + 2)).firstOrNull { !stop(it) }
                 for (x in listOfNotNull(next, words.getOrNull(i - 1)).distinct()) {
                     if (x.length < 3 || stop(x) || x in PREVERB || x.any(Char::isDigit) || x.startsWith(w)) continue
-                    stem(w + x).take(2).map(::norm).filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { out += it.distinct() }
+                    val joined = stem(w + x).take(2).map(::norm).filter { it.isNotEmpty() }.distinct()
+                    if (joined.isNotEmpty()) out += joined
                 }
             }
             if (stop(w) || (f.length < 2 && !f.any(Char::isDigit))) continue
-            ASKS[f]?.let { out += listOf(it); continue }
+            val asks = ASKS[f]
+            if (asks != null) { out += listOf(asks); continue }
             val s = if (w.any(Char::isDigit)) emptyList() else stem(w).take(2).map(::norm).filter { it.isNotEmpty() }
             out += (s + (PREFIX + start(f))).distinct()
         }

@@ -81,8 +81,8 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) = KB_SQL.forEach(db::execSQL)
 }
 
-/** A keresőindex (1.5.3) a Room sémáján kívül van, mert a Room fordítója a notindexed oszlopokat nem fogadja el. */
-const val KB_INDEX_SQL = "CREATE VIRTUAL TABLE IF NOT EXISTS kb_index USING fts4(docId, ord, terms, notindexed=docId, notindexed=ord)"
+/** A keresőindex (1.5.3) a Room sémáján kívül van. Az oszlop neve nem lehet docId: az FTS4-ben az foglalt szó (docid). */
+const val KB_INDEX_SQL = "CREATE VIRTUAL TABLE IF NOT EXISTS kb_index USING fts4(src, ord, terms, notindexed=src, notindexed=ord)"
 
 val MIGRATION_7_8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE `kb_docs` ADD COLUMN `uri` TEXT NOT NULL DEFAULT ''")
