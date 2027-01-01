@@ -1,5 +1,9 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.7 teszt (versionCode 45) – Saját diktálás
+
+- Mikrofongomb a Kérdezzben: a kérdést a telefonon futó Whisper írja le magyarul, a billentyűzet diktálása nélkül. A hang nem kerül lemezre tartósan, legfeljebb 28 másodperc.
+
 ## 1.5.6 teszt (versionCode 44)
 
 - A kérdésmező magyar nyelvet kér a billentyűzettől, hogy a diktálás ne más nyelven figyeljen.

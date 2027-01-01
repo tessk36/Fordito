@@ -17,6 +17,11 @@ import hu.orajegyzet.ai.GemmaSession
 import hu.orajegyzet.ai.OfflinePipeline
 import hu.orajegyzet.ai.SpellFix
 import hu.orajegyzet.ai.SummaryTidy
+import hu.orajegyzet.ai.WhisperPrompt
+import hu.orajegyzet.data.Settings
+import hu.orajegyzet.rec.QuestionMic
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import hu.orajegyzet.data.Db
 import hu.orajegyzet.data.Note
 import hu.orajegyzet.kb.*
@@ -51,6 +56,51 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
     /** A folyamatban lévő kérdés, hogy várakozás közben is látszódjon. */
     var asked by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
+    /** Nő, ha nem a felhasználó gépelte, hanem az app írta át a kérdést. */
+    var version by remember { mutableIntStateOf(0) }
+    val mic = remember { mutableStateOf<QuestionMic?>(null) }
+    var micState by remember { mutableStateOf<String?>(null) }
+    var writing by remember { mutableStateOf(false) }
+
+    fun whisper(s: hu.orajegyzet.data.AppSettings) = OfflinePipeline(ctx.applicationContext, false, s.whisperThreads, keepWarm = true, warmMinutes = 2,
+        whisperPrompt = WhisperPrompt.build(s.whisperGlossary))
+
+    fun micStop() {
+        val m = mic.value ?: return
+        mic.value = null; writing = true; micState = "Leírom…"
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching {
+                val pcm = m.stop()
+                if (!QuestionMic.hasSound(pcm)) "" else whisper(Settings.get(ctx)).transcribePiece(QuestionMic.padded(pcm))
+                    .let { if (OfflinePipeline.isWhisperHallucination(it)) "" else it.replace(Regex("\\s+"), " ").trim() }
+            } }
+            writing = false
+            val text = r.getOrNull()
+            micState = when { text == null -> r.exceptionOrNull()?.message ?: "Nem sikerült leírni."; text.isEmpty() -> "Nem hallottam kérdést. Próbáld újra."; else -> null }
+            if (!text.isNullOrEmpty()) { question = listOf(question.trim(), text).filter { it.isNotEmpty() }.joinToString(" "); version++ }
+        }
+    }
+
+    fun micStart() {
+        if (mic.value != null || writing) return
+        scope.launch {
+            if (db.noteDao().activeRecording() != null) { micState = "Felvétel közben a mikrofon foglalt."; return@launch }
+            if (OfflinePipeline.gemmaBusy) { micState = "A Gemma épp dolgozik. Várd meg, amíg végez."; return@launch }
+            if (mic.value != null) return@launch
+            val m = QuestionMic()
+            runCatching { m.start(onFull = { scope.launch { if (mic.value === m) micStop() } }) }
+                .onSuccess { mic.value = m; micState = "Hallgatlak. Ha végeztél, koppints a ■ gombra."
+                    launch(Dispatchers.IO) { runCatching { whisper(Settings.get(ctx)).preload() } } }
+                .onFailure { micState = it.message ?: "A mikrofon most nem elérhető." }
+        }
+    }
+    val askMic = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) micStart() else micState = "A diktáláshoz engedélyezd a mikrofont."
+    }
+    // kilépéskor és háttérbe kerüléskor ne hallgasson tovább
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) {
+        onStopOrDispose { mic.value?.let { it.cancel(); mic.value = null; micState = null } }
+    }
 
     fun noteName(n: Note) = n.docCode.substringAfter('-').ifBlank { n.dateIso } + " · " + n.subject
     fun count(n: Int, k: Int) = listOf("$n irat", "$k jegyzet").joinToString(", ")
@@ -77,7 +127,7 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
         if (q.isEmpty() || step != null) return
         val previous = turns.lastOrNull()?.question
         val where = current.key
-        question = ""
+        question = ""; version++
         step = "Keresés…"; asked = q
         scope.launch {
             val turn = withContext(Dispatchers.IO) {
@@ -143,10 +193,16 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                 asked?.let { a -> item { Text(a, fontWeight = FontWeight.Bold) } }
                 (step ?: libStep)?.let { s -> item { ProcessingIndicator(label = s) } }
             }
+            micState?.let { Text(it, modifier = Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium) }
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                DictationField(question, { question = it }, "Mit szeretnél tudni?", Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { ask() }, enabled = step == null && question.isNotBlank()) { Text("Küldés") }
+                DictationField(question, { question = it }, "Mit szeretnél tudni?", version, Modifier.weight(1f))
+                TextButton(enabled = !writing && (step == null || mic.value != null), contentPadding = PaddingValues(0.dp), modifier = Modifier.size(52.dp)
+                    .semantics { contentDescription = if (mic.value != null) "Diktálás vége" else "Kérdés diktálása" }, onClick = {
+                    if (mic.value != null) micStop()
+                    else if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) micStart()
+                    else askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                }) { Text(if (mic.value != null) "■" else "🎤", fontSize = 24.sp) }
+                Button(onClick = { ask() }, enabled = step == null && mic.value == null && !writing && question.isNotBlank()) { Text("Küldés") }
             }
         }
     }

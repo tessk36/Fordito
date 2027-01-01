@@ -413,6 +413,12 @@ class OfflinePipeline(
         return currentText.trim()
     }
 
+    /** A Whisper betöltése előre, amíg a felhasználó beszél (1.5.7). */
+    suspend fun preload() {
+        val model = File(ctx.filesDir, "models/whisper.bin")
+        if (model.length() > 0) warmMutex.withLock { try { acquireWhisper(model.absolutePath) } finally { scheduleRelease(warmMinutes) } }
+    }
+
     /** Egyetlen nyers hangdarab (16 kHz, 16 bit, mono) átírása (1.4). */
     suspend fun transcribePiece(pcm: ByteArray): String {
         val model = File(ctx.filesDir, "models/whisper.bin")

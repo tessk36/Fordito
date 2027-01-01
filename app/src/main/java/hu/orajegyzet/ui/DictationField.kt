@@ -23,7 +23,7 @@ import androidx.compose.ui.viewinterop.AndroidView
  * itt a szöveget a rendszer kezeli, az app csak kiolvassa, gépelés közben nem írja vissza.
  */
 @Composable
-fun DictationField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+fun DictationField(value: String, onChange: (String) -> Unit, hint: String, version: Int, modifier: Modifier = Modifier) {
     val change by rememberUpdatedState(onChange)
     val ink = MaterialTheme.colorScheme.onSurface.toArgb()
     val faint = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
@@ -38,7 +38,7 @@ fun DictationField(value: String, onChange: (String) -> Unit, hint: String, modi
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 val p = (14 * resources.displayMetrics.density).toInt()
                 setPadding(p, p, p, p)
-                setText(value)
+                setText(value); tag = version
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -47,8 +47,8 @@ fun DictationField(value: String, onChange: (String) -> Unit, hint: String, modi
             }
         }, update = { v ->
             v.hint = hint; v.setTextColor(ink); v.setHintTextColor(faint)
-            // csak küldés után, törléskor írunk a mezőbe
-            if (value.isEmpty() && v.text.isNotEmpty()) v.setText("")
+            // csak akkor írunk a mezőbe, ha az app változtatta meg a szöveget (küldés, saját diktálás)
+            if (v.tag != version) { v.tag = version; v.setText(value); v.setSelection(v.text.length) }
         })
     }
 }

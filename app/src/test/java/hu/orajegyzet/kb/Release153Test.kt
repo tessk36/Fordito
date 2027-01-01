@@ -52,6 +52,13 @@ class Release153Test {
         assertEquals(listOf(false, false, true, true), listOf(e(0, 999_999), e(1_000, 60_999), e(1_000, 61_000), e(1_000, 999_999)))
     }
 
+    @Test fun questionMicKnowsSilence() {
+        val m = hu.orajegyzet.rec.QuestionMic
+        fun tone(level: Int) = ByteArray(32_000).also { b -> for (i in 0 until 16_000) { val v = if (i % 2 == 0) level else -level; b[2 * i] = v.toByte(); b[2 * i + 1] = (v shr 8).toByte() } }
+        assertEquals(listOf(false, false, true), listOf(m.hasSound(ByteArray(0)), m.hasSound(tone(100)), m.hasSound(tone(3_000))))
+        assertEquals(listOf(48_000, 64_000), listOf(m.padded(ByteArray(10)).size, m.padded(ByteArray(64_000)).size))
+    }
+
     @Test fun tableRowsStayTogether() {
         val c = Chunker.document("d", "X", (1..60).joinToString("\n") { "Fokozat $it | ${it * 1000} Ft | ${it} év" })
         assertTrue(c.size > 1); assertTrue(c.all { k -> k.text.lines().all { it.matches(Regex("Fokozat \\d+ \\| \\d+ Ft \\| \\d+ év")) } })
