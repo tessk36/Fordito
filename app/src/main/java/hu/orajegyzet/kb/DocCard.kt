@@ -3,7 +3,7 @@ package hu.orajegyzet.kb
 /** Az adatlap javaslata (1.5.2): a Gemma tölti ki, a program ellenőrzi, a felhasználó hagyja jóvá. */
 data class DocCard(val title: String, val kind: String, val number: String, val date: String, val about: String, val topic: String) {
     companion object {
-        val KINDS = listOf("jogszabály", "utasítás", "szabályzat", "szerződés", "ajánlat", "kérelem", "jelentés", "kérdés", "egyéb")
+        val KINDS = listOf("jogszabály", "utasítás", "szabályzat", "kézikönyv", "segédlet", "tankönyv", "szerződés", "ajánlat", "kérelem", "jelentés", "kérdés", "egyéb")
 
         fun prompt(fileName: String, start: String, topics: List<String>): String =
             "Egy dokumentum elejét kapod. Töltsd ki az adatlapját pontosan ebben a hat sorban:\n" +
@@ -30,13 +30,13 @@ data class DocCard(val title: String, val kind: String, val number: String, val 
         }
 
         /** Gemma nélkül vagy hibánál: a fájlnév a cím, a típus a szövegből. */
-        fun plain(fileName: String, start: String) = DocCard(fileName.substringBeforeLast('.'), guessKind(start), "", "", "", "")
+        fun plain(fileName: String, start: String, title: String? = null) = DocCard(title?.take(110) ?: fileName.substringBeforeLast('.'), guessKind(start), "", "", "", "")
 
         private fun guessKind(start: String): String {
             val t = KbSearch.fold(start.take(600))
             return when {
                 Regex("torveny|kormanyrendelet|\\brendelete?\\b").containsMatchIn(t) -> "jogszabály"
-                "utasitas" in t -> "utasítás"; "szabalyzat" in t -> "szabályzat"; "szerzodes" in t -> "szerződés"; "ajanlat" in t -> "ajánlat"
+                "utasitas" in t -> "utasítás"; "szabalyzat" in t -> "szabályzat"; "kezikonyv" in t -> "kézikönyv"; "tankonyv" in t -> "tankönyv"; "segedlet" in t -> "segédlet"; "szerzodes" in t -> "szerződés"; "ajanlat" in t -> "ajánlat"
                 else -> "egyéb"
             }
         }

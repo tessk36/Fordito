@@ -21,8 +21,15 @@ data class DocEntity(
     val addedAt: Long,
     val archived: Boolean,
     /** A felhasználó jóváhagyta az adatlapot; addig a Besorolatlan listában van. */
-    val confirmed: Boolean
+    val confirmed: Boolean,
+    /** Az eredeti fájl helye a telefonon, ha onnan megnyitható (1.5.3). */
+    @ColumnInfo(defaultValue = "") val uri: String = ""
 )
+
+/** Teljes szöveges keresőindex: soronként egy szövegrész keresőszavai (1.5.3). */
+@Fts4(notIndexed = ["docId", "ord"])
+@Entity(tableName = "kb_index")
+data class DocTerms(val docId: String, val ord: Int, val terms: String)
 
 @Entity(tableName = "kb_parts", primaryKeys = ["docId", "ord"])
 data class DocPart(val docId: String, val ord: Int, val section: String, val text: String)
@@ -49,6 +56,14 @@ interface KbDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun putLinks(l: List<DocLink>)
     @Insert suspend fun addTopic(t: TopicEntity): Long
 
+    @Query("SELECT * FROM kb_parts WHERE docId = :docId AND ord IN (:ords)") suspend fun someParts(docId: String, ords: List<Int>): List<DocPart>
+    @Insert suspend fun putTerms(t: List<DocTerms>)
+    @Query("DELETE FROM kb_index WHERE docId = :id") suspend fun dropTerms(id: String)
+    @Query("DELETE FROM kb_index") suspend fun clearTerms()
+    @Query("SELECT COUNT(*) FROM kb_index") suspend fun termRows(): Int
+    @Query("SELECT COUNT(*) FROM kb_parts") suspend fun partRows(): Int
+    @Transaction suspend fun replaceTerms(id: String, t: List<DocTerms>) { dropTerms(id); t.chunked(200).forEach { putTerms(it) } }
+
     @Query("DELETE FROM kb_docs WHERE id = :id") suspend fun dropDoc(id: String)
     @Query("DELETE FROM kb_parts WHERE docId = :id") suspend fun dropParts(id: String)
     @Query("DELETE FROM kb_links WHERE docId = :id") suspend fun dropLinks(id: String)
@@ -60,8 +75,8 @@ interface KbDao {
 
     @Transaction suspend fun add(d: DocEntity, p: List<DocPart>, l: List<DocLink>) { dropParts(d.id); putDoc(d); putParts(p); putLinks(l) }
     @Transaction suspend fun update(d: DocEntity, l: List<DocLink>) { putDoc(d); dropLinks(d.id); putLinks(l); dropEmptyTopics() }
-    @Transaction suspend fun delete(id: String) { dropParts(id); dropLinks(id); dropDoc(id); dropEmptyTopics() }
-    @Transaction suspend fun clear() { clearParts(); clearLinks(); clearTopics(); clearDocs() }
+    @Transaction suspend fun delete(id: String) { dropTerms(id); dropParts(id); dropLinks(id); dropDoc(id); dropEmptyTopics() }
+    @Transaction suspend fun clear() { clearTerms(); clearParts(); clearLinks(); clearTopics(); clearDocs() }
 }
 
 /** Szó szerint a Room által várt utasítások; a Release152Test az exportált sémával veti össze. */
@@ -74,4 +89,13 @@ val KB_SQL = listOf(
 
 val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) = KB_SQL.forEach(db::execSQL)
+}
+
+val KB_SQL_8 = listOf(
+    "ALTER TABLE `kb_docs` ADD COLUMN `uri` TEXT NOT NULL DEFAULT ''",
+    "CREATE VIRTUAL TABLE IF NOT EXISTS `kb_index` USING FTS4(`docId` TEXT NOT NULL, `ord` INTEGER NOT NULL, `terms` TEXT NOT NULL, notindexed=`docId`, notindexed=`ord`)"
+)
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) = KB_SQL_8.forEach(db::execSQL)
 }

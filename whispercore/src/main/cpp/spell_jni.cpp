@@ -23,6 +23,18 @@ Java_hu_orajegyzet_ai_SpellNative_check(JNIEnv *env, jobject, jlong p, jbyteArra
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
+Java_hu_orajegyzet_ai_SpellNative_stem(JNIEnv *env, jobject, jlong p, jbyteArray word) {
+    std::string out;
+    for (const auto &s : reinterpret_cast<Hunspell *>(p)->stem(toStr(env, word))) {
+        if (!out.empty()) out += '\n';
+        out += s;
+    }
+    jbyteArray a = env->NewByteArray(static_cast<jsize>(out.size()));
+    env->SetByteArrayRegion(a, 0, static_cast<jsize>(out.size()), reinterpret_cast<const jbyte *>(out.data()));
+    return a;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
 Java_hu_orajegyzet_ai_SpellNative_suggest(JNIEnv *env, jobject, jlong p, jbyteArray word) {
     std::string out;
     for (const auto &s : reinterpret_cast<Hunspell *>(p)->suggest(toStr(env, word))) {

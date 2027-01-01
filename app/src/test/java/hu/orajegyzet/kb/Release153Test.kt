@@ -1,0 +1,54 @@
+package hu.orajegyzet.kb
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class Release153Test {
+    /** A Hunspell valódi válaszai ezekre a szavakra. */
+    private val terms = Terms { w -> mapOf("kulcsot" to "kulcs", "kulcs" to "kulcs", "átveheti" to "átvesz", "átvehetem" to "átvesz", "átvételére" to "átvétel", "átvételének" to "átvétel",
+        "határozatot" to "határozat", "határozat" to "határozat", "határideje" to "határidő", "gondnok" to "gondnok", "jogosult" to "jogosult")[w]?.let { listOf(it) } ?: emptyList() }
+    private val parts = listOf("A kulcs átvételére a gondnok jogosult.", "A határozat átvételének határideje 10 nap.", "A selejtezésről bizottság dönt.").map { Chunk("d1", "Szabályzat", "", it) }
+
+    @Test fun questionsFromTheComparisonFindTheirAnswer() {
+        val s = KbSearch(parts, terms)
+        assertEquals(parts[0], s.find("Ki veheti át a kulcsot?").first())
+        assertEquals(parts[1], s.find("Meddig vehetem át a határozatot?").first())
+        assertTrue(s.find("Mennyi a parkolási díj Szegeden?").isEmpty())
+    }
+
+    @Test fun preselectionGivesTheSameOrder() {
+        val all = parts.map { KbSearch.indexTerms(it, terms) }
+        val stats = KbStats(3, all.flatMap { it.distinct() }.groupingBy { it }.eachCount(), all.map { it.size }.average())
+        assertEquals(KbSearch(parts, terms).find("Ki veheti át a kulcsot?"), KbSearch(parts.take(2), terms, stats).find("Ki veheti át a kulcsot?"))
+    }
+
+    @Test fun matchInfoIsRead() {
+        // 2 kifejezés, 3 oszlop, 100 sor; átlag 50, hossz 50; az első 2-szer, 10 sorban; a második itt nincs, 5 sorban van
+        val v = intArrayOf(2, 3, 100, 0, 0, 50, 0, 0, 50, 0, 0, 0, 0, 0, 0, 2, 14, 10, 0, 0, 0, 0, 0, 0, 0, 6, 5)
+        val b = ByteBuffer.allocate(v.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply { v.forEach(::putInt) }.array()
+        val m = MatchInfo(b, ByteOrder.LITTLE_ENDIAN)
+        assertEquals(100, m.rows); assertEquals(10, m.docsWith(0)); assertEquals(5, m.docsWith(1)); assertEquals(Math.log(1 + 90.5 / 10.5) * 2 * 2.4 / 3.4, m.score(), 1e-9)
+    }
+
+    @Test fun pdfPagesAreCleaned() {
+        val page = { n: Int, body: String -> "Vállalati szabályzat\n$body\n$n" }
+        val t = TextClean.pdf(listOf(page(1, "1. § A szabályzat a közös raktár hasz-\nnálatára vonatkozik, és minden dolgozó\nköteles betartani.\n2. § Rövid."), page(2, "A leltárt január 31-ig kell elkészíteni."), page(3, "Vége van.")))
+        assertTrue(t, "1. § A szabályzat a közös raktár használatára vonatkozik, és minden dolgozó köteles betartani.\n2. § Rövid." in t)
+        assertFalse(t, "Vállalati szabályzat" in t)
+        val c = Chunker.document("d", "X", t)
+        assertEquals(listOf("1. § · 1. oldal", "2. § · 1. oldal"), c.map { it.section })
+    }
+
+    @Test fun tableRowsStayTogether() {
+        val c = Chunker.document("d", "X", (1..60).joinToString("\n") { "Fokozat $it | ${it * 1000} Ft | ${it} év" })
+        assertTrue(c.size > 1); assertTrue(c.all { k -> k.text.lines().all { it.matches(Regex("Fokozat \\d+ \\| \\d+ Ft \\| \\d+ év")) } })
+    }
+
+    @Test fun confluencePageIsReadable() {
+        val h = "<html><head><title>IT : Mentési rend</title><style>x{}</style></head><body><h1>Mentési rend</h1><p>A ment&eacute;s <b>naponta</b> fut.</p><table><tr><th>Rendszer</th><th>Idő</th></tr><tr><td>Levelezés</td><td>22:00</td></tr></table><ul><li>els&#337;</li></ul></body></html>"
+        assertEquals("IT : Mentési rend", TextClean.htmlTitle(h))
+        assertEquals("# Mentési rend\nA mentés naponta fut.\nRendszer | Idő\nLevelezés | 22:00\n- első", TextClean.html(h))
+    }
+}

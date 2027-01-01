@@ -9,6 +9,7 @@ internal object SpellNative {
     external fun open(aff: ByteArray, dic: ByteArray): Long
     external fun check(handle: Long, word: ByteArray): Boolean
     external fun suggest(handle: Long, word: ByteArray): ByteArray
+    external fun stem(handle: Long, word: ByteArray): ByteArray
 }
 
 /**
@@ -53,6 +54,12 @@ object SpellChecker {
         return SpellWords.ranges(text).map { text.substring(it) }.distinct()
             .filter { (it.lowercase() in SpellWords.SUSPICIOUS || !SpellNative.check(handle, it.toByteArray())) && !SpellWords.inGlossary(it, own) }
     }
+
+    /** A szó szótári alakjai („határidejét” → „határidő”); üres, ha a szótár nem ismeri (1.5.3). */
+    @Synchronized
+    fun stems(ctx: Context, word: String): List<String> =
+        if (word.length > 60 || !ready(ctx)) emptyList()
+        else String(SpellNative.stem(handle, word.toByteArray()), Charsets.UTF_8).split('\n').filter { it.isNotBlank() }.distinct()
 
     private var rare: RareWords? = null
 

@@ -63,7 +63,8 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
         }, "Dokumentumok" to docs.map { AskScope("d${it.id}", it.title) }, "Jegyzetek" to usable.map { AskScope("n${it.id}", noteName(it)) })
     val current = scopes.flatMap { it.second }.firstOrNull { it.key == key } ?: AskScope("all", "Minden")
 
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Library.adoptOldFiles(ctx) } }
+    LaunchedEffect(Unit) { Library.ensureIndex(ctx) }
+    val libStep by Library.step.collectAsState()
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size) }
 
     fun noteChunks(n: Note) = Chunker.note("n${n.id}", "${n.subject} (${n.dateIso}, ${n.docCode})", n.summary,
@@ -99,12 +100,19 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                         (d.map { "• ${it.title}${if (it.about.isEmpty()) "" else ": ${it.about}"}" } + n.map { "• ${noteName(it)}" }).let { l ->
                             l.take(20).joinToString("\n") + (if (l.size > 20) "\n… és még ${l.size - 20}" else "") + "\n\n(Ez a lista az adatlapokból készült. Részletes áttekintéshez válassz ki egyet.)" },
                         emptyList(), true)
-                    val pool = Library.chunks(ctx, d, topicNames) + n.flatMap(::noteChunks)
+                    val noteParts = n.flatMap(::noteChunks)
+                    // kevés anyag egészben elfér, így a kérdés szavai nélkül is meglesz a válasz
+                    val small = d.sumOf { it.parts } <= 12
+                    val pool = if (small || overview) Library.chunks(ctx, d, topicNames) + noteParts else emptyList()
                     if (overview) return@runCatching KbAnswer.readOverview(OfflinePipeline.askGemma(ctx, KbAnswer.overviewPrompt(q, pool), 600) { step = it }, pool)
-                    // rövid anyag egészben elfér, így a kérdés szavai nélkül is meglesz a válasz
-                    val whole = pool.sumOf { it.text.length } < 9_000
-                    val search = KbSearch(pool)
-                    val parts = if (whole) pool else search.find(q).ifEmpty { previous?.let { search.find("$it $q") } ?: emptyList() }
+                    val terms = KbIndex.terms(ctx)
+                    suspend fun find(text: String): List<Chunk> {
+                        if (small) return KbSearch(pool, terms).find(text)
+                        val (docParts, stats) = Library.candidates(ctx, text, d, topicNames)
+                        return KbSearch(docParts + noteParts, terms, stats).find(text)
+                    }
+                    val whole = small && pool.sumOf { it.text.length } < 9_000
+                    val parts = if (whole) pool else find(q).ifEmpty { previous?.let { find("$it $q") } ?: emptyList() }
                     if (parts.isEmpty()) KbAnswer.read("", emptyList())
                     else {
                         var p = parts
@@ -137,7 +145,7 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                 item { Text("A válasz a telefonon készül, internet nélkül. A Gemma tévedhet, az idézett szöveg a mérvadó.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(turns) { TurnCard(it) }
-                step?.let { s -> item { ProcessingIndicator(label = s) } }
+                (step ?: libStep)?.let { s -> item { ProcessingIndicator(label = s) } }
             }
         }
     }

@@ -12,11 +12,19 @@ object Chunker {
         val out = mutableListOf<Chunk>()
         var head = ""; var section = ""
         val cur = StringBuilder()
+        var page = 0; var from = 0
         fun flush() {
-            if (cur.isNotBlank()) OfflinePipeline.splitBlocks(cur.toString(), MAX).forEach { out += Chunk(id, title, section, it) }
-            cur.clear()
+            if (cur.isNotBlank()) blocks(cur.toString()).forEach { b ->
+                // az oldalszám a rész elején érvényes oldalé
+                b.trim().takeIf { it.isNotEmpty() }?.let { out += Chunk(id, title, listOf(section, if (from > 0) "$from. oldal" else "").filter { it.isNotEmpty() }.joinToString(" · "), it) } }
+            cur.clear(); from = page
         }
         for (raw in text.lines()) {
+            if (raw.startsWith(TextClean.PAGE)) {
+                page = raw.drop(1).trim().toIntOrNull() ?: page
+                if (cur.length > MAX * 2 / 3) flush() else if (cur.isBlank()) from = page
+                continue
+            }
             val line = raw.trim()
             if (line.isEmpty()) continue
             val par = PARAGRAPH.find(line)?.groupValues?.get(1)
@@ -27,6 +35,17 @@ object Chunker {
             cur.append(line).append('\n')
         }
         flush()
+        return out
+    }
+
+    /** Sorhatáron vág, hogy a táblázat sorai egyben maradjanak; a túl hosszú sort mondathatáron. */
+    private fun blocks(text: String): List<String> {
+        val out = mutableListOf<String>(); val buf = StringBuilder()
+        for (line in text.lines().flatMap { if (it.length > MAX) OfflinePipeline.splitBlocks(it, MAX) else listOf(it) }) {
+            if (buf.isNotEmpty() && buf.length + line.length > MAX) { out += buf.toString(); buf.clear() }
+            buf.append(line).append('\n')
+        }
+        if (buf.isNotBlank()) out += buf.toString()
         return out
     }
 

@@ -39,8 +39,12 @@ fun DocsScreen(onBack: () -> Unit, onAsk: (String) -> Unit) {
     var openId by remember { mutableStateOf<String?>(null) }
     var showOld by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Library.adoptOldFiles(ctx) } }
+    LaunchedEffect(Unit) { Library.ensureIndex(ctx) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) Library.import(ctx, it) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) Library.importFolder(ctx, it) }
+    var menu by remember { mutableStateOf(false) }
+    var approving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     fun topicsOf(d: DocEntity) = links.filter { it.docId == d.id && it.kind == "topic" }.mapNotNull { l -> topics.firstOrNull { it.id.toString() == l.targetId }?.name }
     val f = KbSearch.fold(filter.trim())
@@ -54,14 +58,29 @@ fun DocsScreen(onBack: () -> Unit, onAsk: (String) -> Unit) {
     }.filter { it.second.isNotEmpty() }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Dokumentumtár", maxLines = 1) }, navigationIcon = { TextButton(onClick = onBack) { Text("‹ Vissza") } },
-        actions = { TextButton(enabled = step == null, onClick = { picker.launch(arrayOf("application/pdf",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/markdown", "application/octet-stream")) }) { Text("+ Betöltés") } }) }
+        actions = {
+            if (step != null) TextButton(onClick = { Library.cancel() }) { Text("Leállítás") }
+            else Box {
+                TextButton(onClick = { menu = true }) { Text("+ Betöltés") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Fájlok (PDF, DOCX, TXT, MD, HTML, ZIP)") }, { menu = false; picker.launch(arrayOf("application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/*", "application/zip", "application/x-zip-compressed", "application/octet-stream")) })
+                    DropdownMenuItem({ Text("Egész mappa (az almappa neve lesz a téma)") }, { menu = false; folder.launch(null) })
+                }
+            }
+        }) }
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             step?.let { s -> item("step") { ProcessingIndicator(label = s) } }
             if (messages.isNotEmpty()) item("msg") { Column { messages.forEach { Text(it, fontSize = 13.sp) } } }
-            if (docs.isEmpty()) item("empty") { Text("Még nincs dokumentum. A „+ Betöltés” gombbal egyszerre többet is kiválaszthatsz (PDF, DOCX, TXT, MD). Az app javaslatot ad a címre, típusra és témára, te hagyod jóvá.") }
+            if (docs.isEmpty()) item("empty") { Text("Még nincs dokumentum. A „+ Betöltés” gombbal több fájlt vagy egy egész mappát is kiválaszthatsz. Az app javaslatot ad a címre, típusra és témára, te hagyod jóvá.") }
             else item("filter") { OutlinedTextField(filter, { filter = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Szűrés: cím, szám, típus, téma") }) }
+            val waiting = docs.filter { !it.archived && !it.confirmed }
+            val empty = waiting.filter { it.about.isEmpty() }
+            if (waiting.size > 1 && step == null) item("bulk") {
+                Row { if (empty.isNotEmpty()) TextButton(onClick = { Library.suggest(ctx, empty.map { it.id }) }) { Text("Adatlapok kitöltése (${empty.size})") }
+                    TextButton(onClick = { approving = true }) { Text("Mind jóváhagyom (${waiting.size})") } }
+            }
             groups.forEach { (name, list) ->
                 item("h$name") { Text("$name (${list.size})", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp)) }
                 items(list, key = { "$name/${it.id}" }) { d ->
@@ -78,6 +97,10 @@ fun DocsScreen(onBack: () -> Unit, onAsk: (String) -> Unit) {
             if (old > 0) item("old") { TextButton(onClick = { showOld = !showOld }) { Text(if (showOld) "Archívum elrejtése" else "Archívum mutatása ($old)") } }
         }
     }
+    if (approving) AlertDialog(onDismissRequest = { approving = false }, title = { Text("Mind jóváhagyása") },
+        text = { Text("Minden besorolatlan dokumentum a mostani adatlapjával kerül a helyére. Később egyenként is módosíthatod.") },
+        confirmButton = { TextButton(onClick = { approving = false; scope.launch { docs.filter { !it.archived && !it.confirmed }.forEach { db.kbDao().putDoc(it.copy(confirmed = true)) } } }) { Text("Jóváhagyom") } },
+        dismissButton = { TextButton(onClick = { approving = false }) { Text("Mégse") } })
     docs.firstOrNull { it.id == openId }?.let { d ->
         key(d) { CardDialog(d, topics, projects, links.filter { it.docId == d.id }, busy = step != null, onClose = { openId = null }, onAsk = { openId = null; onAsk("d${d.id}") }) }
     }
@@ -108,8 +131,10 @@ private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<P
         confirmButton = { Button(onClick = {
             scope.launch {
                 val extra = newTopic.trim().takeIf { it.isNotEmpty() }?.let { Library.topicId(dao, it).toString() }
-                dao.update(d.copy(title = title.trim().ifEmpty { d.title }, kind = kind, number = number.trim(), docDate = date.trim(), validFrom = valid.trim(), about = about.trim(), confirmed = true),
+                val saved = d.copy(title = title.trim().ifEmpty { d.title }, kind = kind, number = number.trim(), docDate = date.trim(), validFrom = valid.trim(), about = about.trim(), confirmed = true)
+                dao.update(saved,
                     (inTopics + listOfNotNull(extra)).map { DocLink(d.id, "topic", it) } + inProjects.map { DocLink(d.id, "project", it) })
+                withContext(Dispatchers.IO) { Library.reindex(ctx, saved) }
                 onClose()
             }
         }) { Text(if (d.confirmed) "Mentés" else "Jóváhagyom") } },
@@ -136,9 +161,13 @@ private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<P
                     }
                 }
                 Text("Fájl: ${d.fileName} · ${d.parts} rész", fontSize = 12.sp)
+                if (d.uri.isNotEmpty()) TextButton(onClick = {
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(d.uri)).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                        .onFailure { android.widget.Toast.makeText(ctx, "Az eredeti fájl nem nyitható meg (áthelyezted vagy törölted?).", android.widget.Toast.LENGTH_LONG).show() }
+                }) { Text("Eredeti fájl megnyitása") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onAsk) { Text("Kérdezz ebből") }
-                    if (!d.confirmed) TextButton(enabled = !busy, onClick = { Library.suggest(ctx, d.id); onClose() }) { Text("Javaslat kérése") }
+                    if (!d.confirmed) TextButton(enabled = !busy, onClick = { Library.suggest(ctx, listOf(d.id)); onClose() }) { Text("Javaslat kérése") }
                 }
                 Row {
                     TextButton(onClick = { scope.launch { dao.putDoc(d.copy(archived = !d.archived)); onClose() } }) { Text(if (d.archived) "Vissza az archívumból" else "Archiválás") }

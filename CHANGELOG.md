@@ -1,5 +1,12 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.3 teszt (versionCode 41) – Nagy tudásbázis
+
+- **Kereső:** magyar szótári szótő (Hunspell), elváló igekötő („vehetem át” → átvétel), „meddig” → határidő; az index a lemezen van (SQLite FTS4), ezért sok tankönyv és szabályzat mellett is használható.
+- **Betöltés:** egész mappa (az almappa neve lesz a téma), HTML és ZIP (pl. Confluence HTML-export), leállítható.
+- **Beolvasás:** PDF-nél oldalszám a hivatkozásban, ismétlődő fejléc és oldalszám nélkül, feloldott elválasztással; Word-táblázat soronként egyben.
+- Új típusok: kézikönyv, segédlet, tankönyv. Az eredeti fájl az adatlapról megnyitható. Tömeges adatlap-kitöltés és jóváhagyás.
+
 ## 1.5.2 teszt (versionCode 40) – Dokumentumtár
 
 - **Dokumentumtár** témák szerint, szűréssel; egyszerre több fájl is betölthető. A Gemma kitölti az adatlapot (cím, típus, szám, dátum, tartalom, téma), a felhasználó hagyja jóvá; a szám és a dátum csak akkor marad meg, ha a szövegben is szerepel.

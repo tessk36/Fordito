@@ -1,6 +1,7 @@
 package hu.orajegyzet.kb
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import hu.orajegyzet.ai.GemmaModel
@@ -23,52 +24,125 @@ import java.time.LocalDate
 object Library {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    private const val AUTO_CARDS = 12
     /** A futó lépés; null, ha nincs munka. */
     val step = MutableStateFlow<String?>(null)
     val messages = MutableStateFlow<List<String>>(emptyList())
 
     private fun say(m: String) = messages.update { (it + m).takeLast(6) }
 
-    fun import(ctx: Context, uris: List<Uri>, projectId: String? = null) {
+    @Volatile private var stop = false
+    fun cancel() { stop = true; step.value = "Leállítás…" }
+
+    private class Item(val uri: Uri, val name: String, val topic: String)
+
+    fun import(ctx: Context, uris: List<Uri>) = start(ctx) { uris.map { u ->
+        // az eredeti így később is megnyitható
+        runCatching { it.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        Item(u, DocReader.name(it, u), "")
+    } }
+
+    fun importFolder(ctx: Context, tree: Uri) = start(ctx) {
+        runCatching { it.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        DocReader.folder(it, tree).map { (u, n, t) -> Item(u, n, t) }.also { l -> if (l.isEmpty()) say("ℹ️ A mappában nincs olvasható dokumentum.") }
+    }
+
+    private fun start(ctx: Context, list: (Context) -> List<Item>) {
         val app = ctx.applicationContext
         messages.value = emptyList()
         scope.launch {
             lock.withLock {
-                val fresh = mutableListOf<String>()
-                uris.forEachIndexed { i, u ->
-                    step.value = "Beolvasás: ${i + 1}/${uris.size}"
-                    runCatching { add(app, u, projectId)?.let { fresh += it } }.onFailure { say("❌ Nem sikerült beolvasni: ${it.message}") }
+                stop = false
+                step.value = "Fájlok összegyűjtése…"
+                val items = runCatching { list(app) }.getOrElse { say("❌ ${it.message}"); emptyList() }
+                val fresh = mutableListOf<String>(); val done = Counter()
+                for ((i, x) in items.withIndex()) {
+                    if (stop) break
+                    step.value = "Beolvasás: ${i + 1}/${items.size} – ${x.name}"
+                    runCatching {
+                        DocReader.read(app, x.uri, x.name) { s -> kotlinx.coroutines.runBlocking { add(app, s, if (x.name.endsWith(".zip", true)) "" else x.uri.toString(), x.topic, done)?.let { fresh += it } } }
+                    }.onFailure { done.failed++; say("❌ ${x.name}: ${it.message}") }
                 }
-                fresh.forEachIndexed { i, id -> fill(app, id, "Adatlap: ${i + 1}/${fresh.size}") }
+                if (items.size > 1 || fresh.size > 1) say("✅ ${fresh.size} új dokumentum, ${done.same} már megvolt, ${done.failed} nem olvasható.")
+                if (fresh.size <= AUTO_CARDS) fillAll(app, fresh)
+                else if (fresh.isNotEmpty()) say("ℹ️ Sok a fájl, ezért az adatlapok javaslatát külön gombbal indíthatod. Keresni már most is lehet bennük.")
                 step.value = null
             }
         }
     }
 
-    /** Az adatlap újbóli kitöltése kérésre. */
-    fun suggest(ctx: Context, id: String) {
-        scope.launch { lock.withLock { fill(ctx.applicationContext, id, "Adatlap kitöltése"); step.value = null } }
+    private class Counter { var same = 0; var failed = 0 }
+
+    private suspend fun fillAll(ctx: Context, ids: List<String>) {
+        for ((i, id) in ids.withIndex()) { if (stop) break; fill(ctx, id, "Adatlap: ${i + 1}/${ids.size}") }
     }
 
-    private suspend fun add(ctx: Context, uri: Uri, projectId: String?): String? {
+    /** Az adatlap javaslata kérésre, egy vagy több dokumentumra. */
+    fun suggest(ctx: Context, ids: List<String>) {
+        scope.launch { lock.withLock { stop = false; fillAll(ctx.applicationContext, ids); step.value = null } }
+    }
+
+    private suspend fun add(ctx: Context, src: DocReader.Source, uri: String, topic: String, done: Counter): String? {
         val dao = Db.get(ctx).kbDao()
-        val name = DocReader.name(ctx, uri)
-        val text = DocReader.read(ctx, uri, name)
+        val name = src.name; val text = src.text
         val q = Chunker.quality(text)
-        if (q == Chunker.Quality.NO_TEXT) { say("❌ $name: nincs benne kinyerhető szöveg. Valószínűleg szkennelt, ezt még nem tudom olvasni."); return null }
+        if (q == Chunker.Quality.NO_TEXT) { done.failed++; say("❌ $name: nincs benne kinyerhető szöveg (talán szkennelt)."); return null }
         val sha = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
         val all = dao.docsOnce()
-        all.firstOrNull { it.sha == sha }?.let { say("ℹ️ $name már megvan: „${it.title}”."); return null }
-        val card = DocCard.plain(name, text.take(2500))
-        val old = all.firstOrNull { it.fileName == name && !it.archived }
+        all.firstOrNull { it.sha == sha }?.let { done.same++; say("ℹ️ $name már megvan: „${it.title}”."); return null }
+        val card = DocCard.plain(name, text.take(2500), src.title)
+        // weboldalaknál sok az azonos fájlnév (index.html), ott a cím is számít
+        val old = all.firstOrNull { it.fileName == name && !it.archived && (src.title == null || it.title == card.title) }
         val id = "d" + sha.take(12)
         val parts = Chunker.document(id, card.title, text)
-        val links = old?.let { o -> dao.linksOf(o.id).map { it.copy(docId = id) } }.orEmpty() + listOfNotNull(projectId?.let { DocLink(id, "project", it) })
-        dao.add(DocEntity(id, card.title, card.kind, "", "", "", "", name, sha, parts.size, System.currentTimeMillis(), false, false),
-            parts.mapIndexed { i, c -> DocPart(id, i, c.section, c.text) }, links)
+        val links = old?.let { o -> dao.linksOf(o.id).map { it.copy(docId = id) } }.orEmpty() +
+            listOfNotNull(topic.takeIf { it.isNotEmpty() }?.let { DocLink(id, "topic", topicId(dao, it).toString()) })
+        val d = DocEntity(id, old?.title ?: card.title, old?.kind ?: card.kind, "", "", "", "", name, sha, parts.size, System.currentTimeMillis(), false, false, uri)
+        dao.add(d, parts.mapIndexed { i, c -> DocPart(id, i, c.section, c.text) }, links)
+        reindex(ctx, d)
         if (old != null) { dao.putDoc(old.copy(archived = true)); say("ℹ️ $name új változata bekerült, a régi archívumba ment.") }
-        say(if (q == Chunker.Quality.NO_SPACES) "⚠️ $name betöltve, de sok szó egybeírva jött ki, a keresés gyenge lehet." else "✅ $name betöltve (${parts.size} rész).")
+        if (q == Chunker.Quality.NO_SPACES) say("⚠️ $name: sok szó egybeírva jött ki, a keresés gyenge lehet.")
         return id
+    }
+
+    private suspend fun topicNames(dao: KbDao, id: String): List<String> {
+        val t = dao.topicsOnce().associateBy { it.id.toString() }
+        return dao.linksOf(id).filter { it.kind == "topic" }.mapNotNull { t[it.targetId]?.name }
+    }
+
+    suspend fun reindex(ctx: Context, d: DocEntity) = KbIndex.put(ctx, d.id, chunks(ctx, listOf(d), mapOf(d.id to topicNames(Db.get(ctx).kbDao(), d.id))))
+
+    /** Frissítés után (új index-változat vagy hiányos index) újraépíti a keresőt. */
+    fun ensureIndex(ctx: Context) {
+        val app = ctx.applicationContext
+        scope.launch {
+            adoptOldFiles(app)
+            lock.withLock {
+                val dao = Db.get(app).kbDao(); val prefs = app.getSharedPreferences("kb", Context.MODE_PRIVATE)
+                if (prefs.getInt("index", 0) == KbIndex.VERSION && dao.termRows() == dao.partRows()) return@withLock
+                val docs = dao.docsOnce()
+                dao.clearTerms()
+                docs.forEachIndexed { i, d -> step.value = "Kereső felépítése: ${i + 1}/${docs.size}"; reindex(app, d) }
+                prefs.edit().putInt("index", KbIndex.VERSION).apply()
+                step.value = null
+            }
+        }
+    }
+
+    /** A kérdéshez előválogatott részek a lemezen lévő indexből. */
+    suspend fun candidates(ctx: Context, query: String, docs: List<DocEntity>, names: Map<String, List<String>>): Pair<List<Chunk>, KbStats> {
+        val dao = Db.get(ctx).kbDao()
+        val hits = KbIndex.search(ctx, query, docs.map { it.id }.toSet())
+        val byId = docs.associateBy { it.id }
+        return hits.parts.groupBy({ it.first }, { it.second }).flatMap { (id, ords) ->
+            val d = byId.getValue(id)
+            dao.someParts(id, ords).map { chunk(d, it, names[id].orEmpty()) }
+        } to hits.stats
+    }
+
+    private fun chunk(d: DocEntity, p: DocPart, topics: List<String>): Chunk {
+        val title = d.title + listOf(d.kind.takeIf { it != "egyéb" }.orEmpty(), d.number, d.docDate).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
+        return Chunk(d.id, title, p.section, p.text, "${d.fileName.substringBeforeLast('.')} ${topics.joinToString(" ")}")
     }
 
     private suspend fun fill(ctx: Context, id: String, label: String) {
@@ -82,8 +156,10 @@ object Library {
             // a közben kézzel jóváhagyott adatlapot nem írja felül
             val now = dao.docsOnce().firstOrNull { it.id == id } ?: return
             if (now.confirmed) return
-            dao.putDoc(now.copy(title = c.title, kind = c.kind, number = c.number, docDate = c.date, about = c.about))
+            val filled = now.copy(title = c.title, kind = c.kind, number = c.number, docDate = c.date, about = c.about)
+            dao.putDoc(filled)
             if (c.topic.isNotEmpty() && dao.linksOf(id).none { it.kind == "topic" }) dao.putLinks(listOf(DocLink(id, "topic", topicId(dao, c.topic).toString())))
+            reindex(ctx, filled)
         }.onFailure { Log.w("FuleloAI", "adatlap: ${it.message}"); say("ℹ️ ${d.fileName}: az adatlap javaslata nem készült el, kézzel kitölthető.") }
     }
 
@@ -92,11 +168,7 @@ object Library {
 
     suspend fun chunks(ctx: Context, docs: List<DocEntity>, topicNames: Map<String, List<String>>): List<Chunk> {
         val dao = Db.get(ctx).kbDao()
-        return docs.flatMap { d ->
-            val title = d.title + listOf(d.number, d.docDate).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
-            val keys = "${d.fileName.substringBeforeLast('.')} ${d.number} ${topicNames[d.id].orEmpty().joinToString(" ")}"
-            dao.parts(d.id).map { Chunk(d.id, title, it.section, it.text, keys) }
-        }
+        return docs.flatMap { d -> dao.parts(d.id).map { chunk(d, it, topicNames[d.id].orEmpty()) } }
     }
 
     /** Az 1.5.0–1.5.1 JSON-fájljainak átvétele; a fájl csak sikeres mentés után kap .atveve végződést. */
