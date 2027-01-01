@@ -4,7 +4,8 @@ import java.text.Normalizer
 import kotlin.math.ln
 
 /** Egy idézhető szövegrész a helyével (pl. „12. §”, „Összefoglaló”). */
-data class Chunk(val docId: String, val title: String, val section: String, val text: String)
+data class Chunk(val docId: String, val title: String, val section: String, val text: String,
+                 /** Csak kereséshez: szám, fájlnév, téma (nem jelenik meg). */ val keys: String = "")
 
 /** Kulcsszavas (BM25) kereső magyar szövegre: ékezet nélkül, töltelékszavak nélkül, 6 betűs szótővel (1.5). */
 class KbSearch(private val chunks: List<Chunk>) {
@@ -12,7 +13,7 @@ class KbSearch(private val chunks: List<Chunk>) {
 
     private val indexed = chunks.map { c ->
         // a cím kétszeres, a szakaszcím egyszeres súllyal is beleszámít
-        val t = tokens(c.title).let { it + it } + tokens(c.section) + tokens(c.text)
+        val t = tokens(c.title).let { it + it } + tokens(c.section) + tokens(c.keys) + tokens(c.text)
         Entry(t.groupingBy { it }.eachCount(), t.size)
     }
     private val df = HashMap<String, Int>().apply { indexed.forEach { e -> e.tf.keys.forEach { merge(it, 1, Int::plus) } } }

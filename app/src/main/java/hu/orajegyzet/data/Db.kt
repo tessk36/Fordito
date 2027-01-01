@@ -280,9 +280,13 @@ interface AiReportDao {
         ProjectEntity::class,
         ProjectEventEntity::class,
         GanttTaskEntity::class,
-        AiReport::class
+        AiReport::class,
+        DocEntity::class,
+        DocPart::class,
+        TopicEntity::class,
+        DocLink::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -293,6 +297,7 @@ abstract class Db : RoomDatabase() {
     abstract fun projectEventDao(): ProjectEventDao
     abstract fun ganttTaskDao(): GanttTaskDao
     abstract fun aiReportDao(): AiReportDao
+    abstract fun kbDao(): KbDao
 
     companion object {
         val MIGRATION_3_4 = object : Migration(3, 4) {
@@ -322,7 +327,7 @@ abstract class Db : RoomDatabase() {
         @Volatile private var inst: Db? = null
         fun get(ctx: Context): Db = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, Db::class.java, "orajegyzet.db")
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build().also { inst = it }
         }
 
@@ -334,6 +339,8 @@ abstract class Db : RoomDatabase() {
             db.ganttTaskDao().deleteAll()
             db.projectDao().deleteAll()
             db.lessonDao().deleteAll()
+            db.kbDao().clear()
+            java.io.File(ctx.filesDir, "kb").deleteRecursively()
             ProjectSeed.seedIfNeeded(ctx)
         }
     }

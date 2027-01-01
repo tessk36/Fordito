@@ -1,5 +1,13 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.5.2 teszt (versionCode 40) – Dokumentumtár
+
+- **Dokumentumtár** témák szerint, szűréssel; egyszerre több fájl is betölthető. A Gemma kitölti az adatlapot (cím, típus, szám, dátum, tartalom, téma), a felhasználó hagyja jóvá; a szám és a dátum csak akkor marad meg, ha a szövegben is szerepel.
+- Egy dokumentum több témához és projekthez is köthető. Azonos tartalom nem kerül be kétszer, új változatnál a régi archívumba megy.
+- **Kérdezz:** „Miben keressek?” választó (minden, projekt, téma, dokumentum, jegyzet) a gombsor helyett; a kérdésben megnevezett dokumentumot az app magától kiválasztja.
+- **Adatvédelem:** a jegyzetek, hangfájlok és dokumentumok kimaradnak az Android Google-mentéséből. Telefonok közti közvetlen átköltöztetésnél átkerülnek.
+- Adatbázis 7-es változat; az 1.5.0–1.5.1-ben betöltött dokumentumok átkerülnek.
+
 ## 1.5.1 teszt (versionCode 39) – Áttekintő kérdések
 
 - „Mi van benne?”, „Miről szól?”, „Foglald össze!”: az app a teljes dokumentumból vett mintából áttekintést ír, nem a kulcsszavas keresőt használja.

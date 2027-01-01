@@ -15,6 +15,21 @@ object KbAnswer {
         append("\nKérdés: $question")
     }
 
+    private val DOC_WORDS = setOf("doksi", "doksib", "dokume", "irat", "iratba", "fajl", "fajlba", "anyag", "anyagb")
+
+    /** „Mi van a 01440 doksiban”: ha a kérdés egyetlen dokumentumot nevez meg, annak azonosítója (1.5.2). */
+    fun namedDoc(question: String, docs: Map<String, String>): String? {
+        val q = KbSearch.tokens(question).toSet()
+        val hit = docs.mapValues { (_, name) -> KbSearch.tokens(name).toSet() }.filterValues { n -> n.isNotEmpty() && (n.any { t -> t.length >= 4 && t.any(Char::isDigit) && t.toIntOrNull() !in 1990..2040 && t in q } || q.containsAll(n)) }
+        return hit.keys.singleOrNull()
+    }
+
+    /** A dokumentum nevén kívül maradt-e valódi kérdés. */
+    fun isOverviewOf(question: String, name: String): Boolean {
+        val n = KbSearch.tokens(name).toSet()
+        return isOverview(question) || KbSearch.tokens(question).all { it in n || it in DOC_WORDS }
+    }
+
     private val OVERVIEW = Regex("mirol szol|mi van ben|mi ez|mit tartalmaz|tartalm(a|at)( |$)|foglald ossze|osszefoglal|milyen (temak|fejezetek|reszek)|lenyege")
 
     /** Az egész anyagra vonatkozó kérdés („mi van benne?”), amelyre a kulcsszavas kereső nem tud mit találni (1.5.1). */

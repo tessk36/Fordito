@@ -5,14 +5,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Xml
-import org.json.JSONArray
-import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
-import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
-
-data class KbDoc(val id: String, val title: String, val validAt: String, val chunks: List<Chunk>)
 
 /** Szöveg kinyerése a telefonon: PDF (Android 15+), DOCX, TXT, MD. Semmi nem hagyja el a készüléket. */
 object DocReader {
@@ -81,24 +76,4 @@ object DocReader {
         }
         return out.toString()
     }
-}
-
-/** A betöltött dokumentumok fájlonként, JSON-ban: ugyanez lesz a Tudástárból átvett csomag alakja is. */
-object KbStore {
-    private fun dir(ctx: Context) = File(ctx.filesDir, "kb").apply { mkdirs() }
-
-    fun save(ctx: Context, d: KbDoc) {
-        val a = JSONArray(); d.chunks.forEach { a.put(JSONObject().put("section", it.section).put("text", it.text)) }
-        val o = JSONObject().put("format", 1).put("id", d.id).put("title", d.title).put("validAt", d.validAt).put("chunks", a)
-        val tmp = File(dir(ctx), "${d.id}.part"); tmp.writeText(o.toString()); tmp.renameTo(File(dir(ctx), "${d.id}.json"))
-    }
-
-    fun all(ctx: Context): List<KbDoc> = dir(ctx).listFiles { f -> f.extension == "json" }.orEmpty().sortedBy { it.lastModified() }.mapNotNull { f ->
-        runCatching {
-            val o = JSONObject(f.readText()); val a = o.getJSONArray("chunks"); val id = o.getString("id"); val title = o.getString("title")
-            KbDoc(id, title, o.optString("validAt"), (0 until a.length()).map { i -> a.getJSONObject(i).let { Chunk(id, title, it.optString("section"), it.getString("text")) } })
-        }.getOrNull()
-    }
-
-    fun delete(ctx: Context, id: String) { File(dir(ctx), "$id.json").delete() }
 }
