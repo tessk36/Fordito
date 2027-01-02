@@ -188,10 +188,38 @@ fun ScheduleScreen(onBack: () -> Unit) {
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    // 1.6.1: a képernyő csak a mentett értékek beolvasása után nyílik meg. Korábban az üres alapértékekkel indult,
+    // így úgy látszott, mintha a kulcs eltűnt volna, és a Mentés tényleg felülírta.
+    val stored by produceState<AppSettings?>(null) { value = Settings.get(ctx) }
+    stored?.let { SettingsContent(it, onBack) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsContent(initial: AppSettings, onBack: () -> Unit) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val saved by Settings.flow(ctx).collectAsState(initial = AppSettings())
+    val saved by remember { Settings.flow(ctx) }.collectAsState(initial = initial)
     // 1.4.4: a háttérben mentett mezők (pl. modell-lista) nem írhatják felül a még el nem mentett kulcsot és módot
-    var s by remember { mutableStateOf(saved) }
+    var s by remember { mutableStateOf(initial) }
+    var saveError by remember { mutableStateOf<String?>(null) }
+    // 1.6.1: minden változás magától mentődik, nem kell hozzá gomb
+    LaunchedEffect(s) {
+        if (s == initial) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        saveError = try { Settings.save(ctx, s); null } catch (e: SecretStorageException) { "Az API-kulcsot nem sikerült biztonságosan elmenteni. Próbáld újra, vagy indítsd újra a telefont." }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val last = s
+            // az App saját scope-jában, hogy a képernyő bezárása ne szakítsa meg
+            if (last != initial) (ctx.applicationContext as hu.orajegyzet.App).appScope.launch {
+                runCatching { Settings.save(ctx.applicationContext, last) }
+                runCatching { DigestWorker.schedule(ctx.applicationContext) }
+                runCatching { hu.orajegyzet.bell.SchoolMode.apply(ctx.applicationContext) }
+            }
+        }
+    }
     LaunchedEffect(saved) {
         s = s.copy(geminiModelsCache = saved.geminiModelsCache, gemmaModelName = saved.gemmaModelName,
             whisperModelName = saved.whisperModelName, secretsLost = saved.secretsLost)
@@ -203,6 +231,25 @@ fun SettingsScreen(onBack: () -> Unit) {
     var expOnline by remember { mutableStateOf(false) }
     var geminiListBusy by remember { mutableStateOf(false) }
     var geminiListMsg by remember { mutableStateOf<String?>(null) }
+    /** A kulcs kipróbálása a Google-nél: lekéri a modellek listáját. */
+    fun checkKey(key: String) {
+        geminiListBusy = true; geminiListMsg = null
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { GeminiPipeline(key).listModels() }
+                .onSuccess { ids ->
+                    if (ids.isEmpty()) {
+                        geminiListMsg = "❌ A kulccsal nem érhető el jegyzetkészítésre alkalmas modell."
+                    } else {
+                        val enc = hu.orajegyzet.ai.GeminiModels.encode(ids)
+                        Settings.setGeminiModelsCache(ctx, enc)
+                        s = s.copy(geminiModelsCache = enc)
+                        geminiListMsg = "✅ ${ids.size} modell elérhető a kulcsoddal."
+                    }
+                }
+                .onFailure { e -> geminiListMsg = "❌ ${e.message ?: "A lekérés nem sikerült."}" }
+            geminiListBusy = false
+        }
+    }
     var expEmail by remember { mutableStateOf(false) }
     var expModels by remember { mutableStateOf(false) }
 
@@ -386,7 +433,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                     OutlinedTextField(
                         value = s.geminiApiKey,
-                        onValueChange = { s = s.copy(geminiApiKey = it.trim()) },
+                        onValueChange = { s = s.copy(geminiApiKey = GeminiPipeline.cleanKey(it)); geminiListMsg = null },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                         label = { Text("Gemini API-kulcs") },
                         // képernyőképen se látszódjon; az utolsó 4 jel elég az azonosításhoz
                         visualTransformation = { t ->
@@ -421,10 +469,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                         OutlinedButton(
                             onClick = {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
-                                if (!clip.isNullOrBlank()) {
-                                    s = s.copy(geminiApiKey = clip)
-                                }
+                                val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().let { GeminiPipeline.cleanKey(it.orEmpty()) }
+                                if (clip.length in 20..400) { s = s.copy(geminiApiKey = clip); checkKey(clip) }
+                                else geminiListMsg = "❌ A vágólapon nem kulcs van. Másold ki újra az AI Studióban, aztán nyomd meg a Beillesztést."
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.weight(1f)
@@ -462,25 +509,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             modifier = Modifier.weight(1f))
                         TextButton(
                             enabled = s.geminiApiKey.isNotBlank() && !geminiListBusy,
-                            onClick = {
-                                geminiListBusy = true; geminiListMsg = null
-                                val key = s.geminiApiKey
-                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    runCatching { GeminiPipeline(key).listModels() }
-                                        .onSuccess { ids ->
-                                            if (ids.isEmpty()) {
-                                                geminiListMsg = "❌ A kulccsal nem érhető el jegyzetkészítésre alkalmas modell."
-                                            } else {
-                                                val enc = hu.orajegyzet.ai.GeminiModels.encode(ids)
-                                                Settings.setGeminiModelsCache(ctx, enc)
-                                                s = s.copy(geminiModelsCache = enc)
-                                                geminiListMsg = "✅ ${ids.size} modell elérhető a kulcsoddal."
-                                            }
-                                        }
-                                        .onFailure { e -> geminiListMsg = "❌ ${e.message ?: "A lekérés nem sikerült."}" }
-                                    geminiListBusy = false
-                                }
-                            }
+                            onClick = { checkKey(s.geminiApiKey) }
                         ) { Text(if (geminiListBusy) "Lekérés…" else "🔄 Frissítés", fontSize = 12.sp) }
                     }
                     geminiListMsg?.let { Text(it, fontSize = 12.sp) }
@@ -670,21 +699,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                Button(onClick = {
-                    scope.launch {
-                        try {
-                            Settings.save(ctx, s)
-                            DigestWorker.schedule(ctx)
-                            // az App saját scope-jában, hogy a képernyő bezárása ne szakítsa meg
-                            (ctx.applicationContext as hu.orajegyzet.App).appScope.launch {
-                                runCatching { hu.orajegyzet.bell.SchoolMode.apply(ctx.applicationContext) }
-                            }
-                            onBack()
-                        } catch (e: SecretStorageException) {
-                            snackbarHostState.showSnackbar("Az API-kulcsot nem sikerült biztonságosan elmenteni. Próbáld újra, vagy indítsd újra a telefont.")
-                        }
-                    }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Mentés") }
+                saveError?.let { Text("❌ $it", color = MaterialTheme.colorScheme.error) } ?: Text("A változások maguktól mentődnek.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(enabled = saveError == null, onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Kész") }
             }
             item {
                 val version = remember {

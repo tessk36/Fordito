@@ -417,8 +417,7 @@ class GeminiPipeline(
         val invalidKey = isInvalidKey(code, bodyText)
         val shortBody = if (bodyText.length > 300) bodyText.take(300) + "…" else bodyText
         val msg = when {
-            code == 401 || code == 403 || invalidKey ->
-                "Gemini API-kulcs / engedély hiba ($code). Ellenőrizd az API-kulcsot a Beállításokban!"
+            code == 401 || code == 403 || invalidKey -> "Gemini API-kulcs / engedély hiba ($code). " + keyAdvice(apiKey, bodyText)
             code == 400 -> "Gemini kérés hiba ($code): $shortBody"
             code == 404 -> "Gemini modell hiba ($code). A megadott modell ($targetModel) nem érhető el."
             code == 429 -> "Gemini API kvóta túllépés ($code). Próbáld újra kicsit később!"
@@ -432,6 +431,17 @@ class GeminiPipeline(
                         body.contains("API key not valid", ignoreCase = true))
 
     companion object {
+        /** Beillesztéskor szóköz, sortörés vagy láthatatlan jel is jöhet a kulccsal. */
+        fun cleanKey(raw: String): String = raw.filter { it in '!'..'~' }.trim('"', '\'')
+
+        /** Mit tegyen a felhasználó, ha a Google visszautasítja a kulcsot (1.6.1). A kulcsot magát nem írja ki. */
+        fun keyAdvice(key: String, body: String): String = when {
+            "ACCESS_TOKEN_TYPE_UNSUPPORTED" in body -> "A Google ezt az új típusú (AQ.) kulcsot nem fogadta el. Ez ismert hiba náluk: készíts új kulcsot az AI Studióban, ha lehet, új projektben."
+            key.startsWith("AIza") -> "A kulcs elgépelt, letiltott, vagy a régi (AIza…) típus, amelyet a Google kivezet. Készíts újat az AI Studióban."
+            "SERVICE_DISABLED" in body -> "A kulcs projektjében nincs bekapcsolva a Gemini API. Az AI Studióban készített kulcsnál ez magától be van kapcsolva."
+            else -> "Ellenőrizd az API-kulcsot a Beállításokban, vagy készíts újat az AI Studióban." + (Regex("\"reason\"\\s*:\\s*\"([A-Z_]+)\"").find(body)?.let { " (Google: ${it.groupValues[1]})" } ?: "")
+        }
+
         private const val NO_SOUND = "A nevek elrejtése be van kapcsolva, ezért a hang nem mehet a Geminihez."
         private const val BASE = "https://generativelanguage.googleapis.com"
         private const val INLINE_MAX_BYTES = 10L * 1024 * 1024

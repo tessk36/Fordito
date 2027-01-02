@@ -1,5 +1,11 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.6.1 teszt (versionCode 50) – Beállítások javítása
+
+- A Beállítások a mentett értékekkel nyílik meg. Eddig üres alapértékekkel indult, ezért a Gemini-kulcs eltűntnek látszott, és a Mentés felülírhatta a kulcsot, a módot és a többi beállítást.
+- Minden változás magától mentődik. A Beillesztés azonnal ki is próbálja a kulcsot, és kiírja az eredményt.
+- Érthetőbb hibaüzenet, ha a Google visszautasítja a kulcsot.
+
 ## 1.6.0 teszt (versionCode 49) – Anonimizálás tárolt táblával
 
 - Három fokozat: nyilvános (jogszabály), belső (szabályozó és minden más irat), szigorúan belső (IBSZ). Az app betöltéskor besorolja az iratot, az adatlapon módosítható.

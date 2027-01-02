@@ -22,7 +22,8 @@ object SecretCipher {
     private const val ALIAS = "orajegyzet_secrets"
     @Volatile var secretsLost = false
 
-    private fun key(): SecretKey {
+    // két szál egyszerre ne hozzon létre két kulcsot, mert az egyikkel titkosított adat elveszne
+    @Synchronized private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")

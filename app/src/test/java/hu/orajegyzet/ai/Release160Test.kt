@@ -34,6 +34,12 @@ class Release160Test {
         assertEquals(rule, m.restore(out))
     }
 
+    @Test fun pastedKeyIsCleanedAndExplained() {
+        assertEquals("AQ.Ab8_x-y", GeminiPipeline.cleanKey(" \u200BAQ.Ab8_\nx-y \u00A0")); assertEquals("", GeminiPipeline.cleanKey("  \n"))
+        assertTrue("új típusú" in GeminiPipeline.keyAdvice("AQ.x", "{\"reason\": \"ACCESS_TOKEN_TYPE_UNSUPPORTED\"}")); assertTrue("régi" in GeminiPipeline.keyAdvice("AIzaX", ""))
+        assertTrue("API_KEY_INVALID" in GeminiPipeline.keyAdvice("AQ.titok", "{\"reason\": \"API_KEY_INVALID\"}")); assertFalse("titok" in GeminiPipeline.keyAdvice("AQ.titok", ""))
+    }
+
     @Test fun whatTheUserKeepsStays() {
         val m = NameMask(lists, listOf("GARA"), mapOf("GARA" to NameMask.NAME), keep = setOf("Kovács Anna"))
         assertEquals("Kovács Anna a NÉV1-ban dolgozik.", m.hide("Kovács Anna a GARA-ban dolgozik.")); assertEquals("A GARA-val", m.restore("A NÉV1-val"))
