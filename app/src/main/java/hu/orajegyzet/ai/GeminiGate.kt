@@ -11,7 +11,7 @@ import java.time.format.DateTimeFormatter
 object GeminiGate {
     @Volatile private var lists: NameMask.Lists? = null
 
-    private fun lists(ctx: Context): NameMask.Lists = lists ?: run {
+    internal fun lists(ctx: Context): NameMask.Lists = lists ?: run {
         fun read(f: String) = ctx.assets.open(f).bufferedReader().useLines { l -> l.filter { it.isNotBlank() }.toList() }
         NameMask.Lists(read("names/first.txt").toSet(), read("names/last.txt").toSet(), read("spell/gyakori.txt").take(3000).toSet())
     }.also { lists = it }
@@ -24,8 +24,10 @@ object GeminiGate {
 
     suspend fun open(ctx: Context, s: AppSettings, readSec: Long = 600): GeminiPipeline {
         val mask: (() -> NameMask)? = if (!s.hideNames) null else {
-            val l = lists(ctx); val own = own(s, Db.get(ctx).ganttTaskDao().assignees());
-            { NameMask(l, own) }
+            val l = lists(ctx); val book = MaskBook.entries(ctx); val keep = book.filter { !it.hide }.map { it.text }.toSet()
+            val own = (own(s, Db.get(ctx).ganttTaskDao().assignees()) + book.filter { it.hide }.map { it.text }).distinct() - keep
+            val kinds = book.associate { it.text to it.kind };
+            { NameMask(l, own, kinds, keep) }
         }
         return GeminiPipeline(s.geminiApiKey, s.geminiModel, readSec = readSec, mask = mask, onSend = { SentLog.add(ctx, it) })
     }

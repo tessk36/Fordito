@@ -9,11 +9,11 @@ import java.io.File
 class Release152Test {
     /** Ha az átállás egy betűben is eltérne a Room sémájától, az app az első indításkor leállna. */
     @Test fun migrationMatchesTheRoomSchema() {
-        val f = listOf("schemas", "app/schemas").map { File(it, "hu.orajegyzet.data.Db/9.json") }.first { it.exists() }
+        val f = listOf("schemas", "app/schemas").map { File(it, "hu.orajegyzet.data.Db/10.json") }.first { it.exists() }
         val e = JSONObject(f.readText()).getJSONObject("database").getJSONArray("entities")
         val kb = (0 until e.length()).map { e.getJSONObject(it) }.filter { it.getString("tableName").startsWith("kb_") }
         assertEquals(4, kb.size)
-        val added = ", `uri` TEXT NOT NULL DEFAULT '', `localOnly` INTEGER NOT NULL DEFAULT 0"
+        val added = ", `uri` TEXT NOT NULL DEFAULT '', `level` INTEGER NOT NULL DEFAULT 0"
         val expected = KB_SQL.map { if ("`kb_docs`" in it) it.replace(", PRIMARY KEY", "$added, PRIMARY KEY") else it }
         assertEquals(expected.toSet(), kb.map { it.getString("createSql").replace("\${TABLE_NAME}", it.getString("tableName")) }.toSet())
         assertTrue(kb.all { (it.optJSONArray("indices")?.length() ?: 0) == 0 })

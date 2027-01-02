@@ -78,7 +78,9 @@ object NameSuffix {
  * Nevek elrejtése a Gemini elől (1.5.9). Minden kérés új példányt kap: [hide] a küldendő szövegben jelekre cseréli a neveket,
  * e-mail-címeket, telefonszámokat és azonosítókat, [restore] a válaszban visszaírja. Nem teljes névtelenítés.
  */
-class NameMask(private val lists: Lists, private val extra: List<String> = emptyList()) {
+class NameMask(private val lists: Lists, private val extra: List<String> = emptyList(),
+               /** Az [extra] elemeinek fajtája, ha ismert. */ private val kinds: Map<String, String> = emptyMap(),
+               /** Amit a felhasználó szerint nem kell elrejteni. */ private val keep: Set<String> = emptySet()) {
     /** [common]: gyakori köznyelvi szavak, hogy a mondatkezdő „Tegnap Anna” ne legyen teljes név. */
     class Lists(val first: Set<String>, val last: Set<String>, val common: Set<String>)
 
@@ -97,8 +99,9 @@ class NameMask(private val lists: Lists, private val extra: List<String> = empty
 
     fun hide(text: String): String {
         var t = text
-        for ((kind, r) in PATTERNS) t = r.replace(t) { token(kind, it.value) }
+        // előbb a tábla: „2032/2026/ABC” egyben maradjon
         t = replace(t, listed(t))
+        for ((kind, r) in PATTERNS) t = r.replace(t) { token(kind, it.value) }
         val w = WORD.findAll(t).map { Word(it.range, it.value) }.toList()
         val full = mutableListOf<Hit>(); val single = mutableListOf<Hit>()
         val gap = { a: Int, b: Int -> t.substring(w[a].range.last + 1, w[b].range.first).let { it == " " || it == "_" } }
@@ -132,7 +135,7 @@ class NameMask(private val lists: Lists, private val extra: List<String> = empty
             if (known || next?.text?.let { SIR.matches(it) } == true || (!starts(t, x.range.first) && next?.upper != true)) single += Hit(x.range, l.first, l.second)
         }
         val all = full + single.map { s -> Hit(s.range, owner(s.name, people) ?: s.name, s.suffix) }
-        return replace(t, all.map { Triple(it.range, token(PERSON, it.name), it.suffix) })
+        return replace(t, all.filter { it.name !in keep }.map { Triple(it.range, token(PERSON, it.name), it.suffix) })
     }
 
     /** Ugyanaz az ember-e, mint a szövegben szereplő egyetlen teljes név. */
@@ -156,7 +159,7 @@ class NameMask(private val lists: Lists, private val extra: List<String> = empty
                 val suffix = if (m.groupValues[2].isEmpty()) "" else if (m.groupValues[1] == "-") m.groupValues[2]
                     else NameSuffix.split(form).firstOrNull { it.first == plain }?.second ?: continue
                 val person = e.split(' ').let { p -> p.size > 1 && p.any { it in lists.first } }
-                out += Triple(m.range, token(if (person) PERSON else NAME, e), suffix)
+                out += Triple(m.range, token(kinds[e] ?: if (person) PERSON else NAME, e), suffix)
             }
         }
         return out
@@ -178,8 +181,9 @@ class NameMask(private val lists: Lists, private val extra: List<String> = empty
         val (kind, n, suffix) = m.destructured
         val original = originals[kind.uppercase() + n]
         when {
-            original == null -> if (kind.uppercase() in listOf(PERSON, NAME)) "ismeretlen név" + (if (suffix.isEmpty()) "" else "-$suffix") else m.value
-            kind.uppercase() == PERSON || kind.uppercase() == NAME -> NameSuffix.attach(original, suffix)
+            original == null -> if (kind.uppercase() in NAMES) "ismeretlen név" + (if (suffix.isEmpty()) "" else "-$suffix") else m.value
+            // „INIT-nek”, „Kft.-vel”: betűszó és rövidítés után kötőjel marad
+            kind.uppercase() in NAMES && original.last().isLowerCase() -> NameSuffix.attach(original, suffix)
             else -> original + if (suffix.isEmpty()) "" else "-$suffix"
         }
     }
@@ -187,12 +191,15 @@ class NameMask(private val lists: Lists, private val extra: List<String> = empty
     companion object {
         const val PERSON = "SZEMÉLY"
         const val NAME = "NÉV"
-        const val RULE = " A szövegben a SZEMÉLY1, NÉV1, EMAIL1, TELEFON1, AZONOSÍTÓ1 alakú jelek valódi neveket és adatokat helyettesítenek. " +
+        const val ORG = "SZERVEZET"
+        const val ID = "AZONOSÍTÓ"
+        private val NAMES = listOf(PERSON, NAME, ORG)
+        const val RULE = " A szövegben a SZEMÉLY1, SZERVEZET1, NÉV1, EMAIL1, TELEFON1, AZONOSÍTÓ1 alakú jelek valódi neveket és adatokat helyettesítenek. " +
             "Pontosan így, a számukkal együtt írd őket, a toldalékot kötőjellel tedd hozzá (SZEMÉLY1-nek). Ne találgasd, kit jelölnek."
         private val TITLES = setOf("Dr", "Prof", "Ifj", "Id", "Özv", "Kedves", "Tisztelt", "Szent")
         private val SIR = Regex("úr\\p{L}*|asszony\\p{L}*|doktor\\p{L}*")
         private val WORD = Regex("\\p{L}+(?:-\\p{Lu}\\p{L}+)*\\d*")
-        private val TOKEN = Regex("(?<!\\p{L})(SZEMÉLY|NÉV|EMAIL|TELEFON|AZONOSÍTÓ|Személy|Név|Email|Telefon|Azonosító)[ _]?(\\d+)(?:-?(\\p{Ll}{1,8}))?(?![\\p{L}\\d])")
+        private val TOKEN = Regex("(?<!\\p{L})(SZEMÉLY|SZERVEZET|NÉV|EMAIL|TELEFON|AZONOSÍTÓ|Személy|Szervezet|Név|Email|Telefon|Azonosító)[ _]?(\\d+)(?:-?(\\p{Ll}{1,8}))?(?![\\p{L}\\d])")
         private const val D = "(?<![\\d\\p{L}])"
         private val PATTERNS = listOf(
             "EMAIL" to Regex("[\\p{L}\\d._%+-]+@[\\p{L}\\d-]+(?:\\.[\\p{L}\\d-]+)+"),

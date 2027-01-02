@@ -8,7 +8,7 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * A Kérdezz, a diktálás és az adatlapok motorja (1.5.8): a Beállításokban választott mód itt is érvényes.
- * A belsőnek jelölt irat szövege módtól függetlenül a telefonon marad.
+ * A [blocked] az ok, amiért az anyag nem mehet ki (lásd MaskBook.blocked). A hang mindig a telefonon marad.
  */
 object Assistant {
     const val GEMINI = "Gemini"
@@ -16,25 +16,25 @@ object Assistant {
     data class Reply(val text: String, val engine: String, val note: String? = null)
 
     /** Mi okból készül helyben, ha a mód szerint Gemini lenne; null, ha mehet a Geminihez vagy a mód Offline. */
-    fun whyLocal(step: EngineRouting.Step, localOnly: Boolean): String? = when {
+    fun whyLocal(step: EngineRouting.Step, blocked: String?): String? = when {
         step == EngineRouting.Step.LOCAL -> null
-        localOnly -> "Belsőnek jelölt irat is van benne, ezért a telefonon készült."
+        blocked != null -> blocked
         step == EngineRouting.Step.WAIT_NETWORK -> "Most nincs megfelelő hálózat a Geminihez, ezért a telefonon készült."
         step == EngineRouting.Step.NEED_KEY -> "Nincs Gemini API-kulcs, ezért a telefonon készült."
         else -> null
     }
 
     /** Készülhet-e most adatlap ehhez az irathoz. */
-    suspend fun ready(ctx: Context, localOnly: Boolean): Boolean =
-        (!localOnly && ModeSelector.canUseGeminiNow(ctx, Settings.get(ctx))) ||
+    suspend fun ready(ctx: Context, blocked: String?): Boolean =
+        (blocked == null && ModeSelector.canUseGeminiNow(ctx, Settings.get(ctx))) ||
             (GemmaModel.file(ctx) != null && Db.get(ctx).noteDao().activeRecording() == null)
 
     /** A [prompt] paramétere igaz, ha a szöveg a Geminihez megy. */
-    suspend fun ask(ctx: Context, localOnly: Boolean, maxTokens: Int, onStep: (String) -> Unit, prompt: (Boolean) -> String): Reply {
+    suspend fun ask(ctx: Context, blocked: String?, maxTokens: Int, onStep: (String) -> Unit, prompt: (Boolean) -> String): Reply {
         val s = Settings.get(ctx)
         val step = ModeSelector.plan(ctx, s).summary
-        var note = whyLocal(step, localOnly)
-        if (step == EngineRouting.Step.GEMINI && !localOnly) try {
+        var note = whyLocal(step, blocked)
+        if (step == EngineRouting.Step.GEMINI && blocked == null) try {
             onStep("Gemini válaszol…")
             val t = GeminiGate.open(ctx, s, readSec = 90).generateFreeText(prompt(true),
                 system = "Magyarul válaszolsz, tömören, kizárólag a kapott szöveg alapján. Pontosan a kért formát követed.")
@@ -48,24 +48,15 @@ object Assistant {
         return Reply(OfflinePipeline.askGemma(ctx, prompt(false), maxTokens, onStep), LOCAL, note)
     }
 
-    suspend fun dictatesInCloud(ctx: Context, localOnly: Boolean): Boolean =
-        !localOnly && ModeSelector.plan(ctx, Settings.get(ctx)).transcript == EngineRouting.Step.GEMINI
-
     suspend fun whisper(ctx: Context): OfflinePipeline {
         val s = Settings.get(ctx)
         return OfflinePipeline(ctx.applicationContext, false, s.whisperThreads, keepWarm = true, warmMinutes = 2, whisperPrompt = WhisperPrompt.build(s.whisperGlossary))
     }
 
     /** Egy szóban feltett kérdés szövege; üres, ha nem volt benne beszéd. */
-    suspend fun dictate(ctx: Context, pcm: ByteArray, localOnly: Boolean): String {
+    suspend fun dictate(ctx: Context, pcm: ByteArray): String {
         if (!QuestionMic.hasSound(pcm)) return ""
-        val raw = if (dictatesInCloud(ctx, localOnly)) try {
-            val s = Settings.get(ctx)
-            GeminiGate.open(ctx, s, readSec = 60).transcribeShort(QuestionMic.wav(pcm), s.whisperGlossary)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (java.io.File(ctx.filesDir, "models/whisper.bin").length() == 0L) throw e
-            whisper(ctx).transcribePiece(QuestionMic.padded(pcm))
-        } else whisper(ctx).transcribePiece(QuestionMic.padded(pcm))
+        val raw = whisper(ctx).transcribePiece(QuestionMic.padded(pcm))
         return if (OfflinePipeline.isWhisperHallucination(raw)) "" else raw.replace(Regex("\\s+"), " ").trim()
     }
 }

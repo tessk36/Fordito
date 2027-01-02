@@ -61,9 +61,11 @@ class Release153Test {
 
     @Test fun internalDocumentsStayOnThePhone() {
         val w = hu.orajegyzet.ai.Assistant::whyLocal; val s = hu.orajegyzet.ai.EngineRouting.Step.GEMINI
-        assertTrue(w(s, true)!!.startsWith("Belsőnek jelölt")); assertEquals(null, w(s, false))
-        assertEquals(null, w(hu.orajegyzet.ai.EngineRouting.Step.LOCAL, true))
-        assertTrue(w(hu.orajegyzet.ai.EngineRouting.Step.WAIT_NETWORK, false)!!.contains("hálózat"))
+        val b = hu.orajegyzet.ai.MaskBook::why
+        assertEquals(listOf(null, null, null), listOf(b(0, false), b(0, true), b(1, true))); assertTrue(b(1, false)!!.startsWith("Belső irat")); assertTrue(b(2, true)!!.startsWith("Szigorúan"))
+        assertEquals("ok", w(s, "ok")); assertEquals(null, w(s, null))
+        assertEquals(null, w(hu.orajegyzet.ai.EngineRouting.Step.LOCAL, "ok"))
+        assertTrue(w(hu.orajegyzet.ai.EngineRouting.Step.WAIT_NETWORK, null)!!.contains("hálózat"))
     }
 
     @Test fun everythingIsAnOverview() {

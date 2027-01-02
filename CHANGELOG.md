@@ -1,5 +1,12 @@
 # Változási Napló (Changelog) – AssiSten-s (korábban Fülelő Hangjegyzet)
 
+## 1.6.0 teszt (versionCode 49) – Anonimizálás tárolt táblával
+
+- Három fokozat: nyilvános (jogszabály), belső (szabályozó és minden más irat), szigorúan belső (IBSZ). Az app betöltéskor besorolja az iratot, az adatlapon módosítható.
+- Belső irat csak anonimizálva és a tábla jóváhagyása után mehet a Geminihez. A tábla iratonként egyszer készül el: szervezetek, bevezetett rövidítések, iratszámok, nevek.
+- Közös, titkosított névjegyzék a telefonon; a kiküldött jelek számozása kérésenként új.
+- A hangfelvétel és a diktálás hangja soha nem megy ki; az Online és a Vegyes mód helyett egy „Gemini, anonimizálva” mód van.
+
 ## 1.5.10 teszt (versionCode 48) – Hosszú kérdések
 
 - Hosszú, több feltételt felsoroló kérdésnél is talál részleteket a kereső; eddig ilyenkor tévesen azt írta, hogy nem talált semmit.

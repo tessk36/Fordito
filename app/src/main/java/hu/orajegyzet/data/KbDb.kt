@@ -24,9 +24,20 @@ data class DocEntity(
     val confirmed: Boolean,
     /** Az eredeti fájl helye a telefonon, ha onnan megnyitható (1.5.3). */
     @ColumnInfo(defaultValue = "") val uri: String = "",
-    /** Belső irat (1.5.8): a szövege Gemini módban sem hagyja el a telefont. */
-    @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false
+    /** Kiküldhetőség (1.6.0), lásd [Level]. */
+    @ColumnInfo(defaultValue = "0") val level: Int = Level.INTERNAL
 )
+
+/** Mi mehet a Geminihez. A jogszabály nyilvános, a szabályozó belső, az IBSZ szigorúan belső. */
+object Level {
+    const val PUBLIC = 0
+    /** Csak anonimizálva, a felhasználó által jóváhagyott táblával. */
+    const val INTERNAL = 1
+    /** Soha. */
+    const val STRICT = 2
+    val NAMES = listOf("Nyilvános", "Belső", "Szigorúan belső")
+    val ABOUT = listOf("Mehet a Geminihez, a neveket elrejtve.", "Csak anonimizálva mehet, miután átnézted és jóváhagytad a táblát.", "Soha nem megy ki, mindig a telefonon futó Gemma válaszol.")
+}
 
 @Entity(tableName = "kb_parts", primaryKeys = ["docId", "ord"])
 data class DocPart(val docId: String, val ord: Int, val section: String, val text: String)
@@ -94,6 +105,13 @@ const val KB_LOCAL_SQL = "ALTER TABLE `kb_docs` ADD COLUMN `localOnly` INTEGER N
 
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) = db.execSQL(KB_LOCAL_SQL)
+}
+
+/** A korábban belsőnek jelölt irat szigorúan belső lesz, minden más belső: frissítéskor semmi nem válik küldhetővé. */
+val KB_LEVEL_SQL = listOf("ALTER TABLE `kb_docs` RENAME COLUMN `localOnly` TO `level`", "UPDATE `kb_docs` SET `level` = CASE WHEN `level` = 1 THEN 2 ELSE 1 END")
+
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) = KB_LEVEL_SQL.forEach(db::execSQL)
 }
 
 /** Új telepítésnél és frissítésnél is létrejön az index. */

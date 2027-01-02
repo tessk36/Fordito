@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import hu.orajegyzet.ai.Assistant
+import hu.orajegyzet.ai.MaskBook
 import hu.orajegyzet.data.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,18 +36,18 @@ object Library {
 
     private class Item(val uri: Uri, val name: String, val topic: String)
 
-    fun import(ctx: Context, uris: List<Uri>, localOnly: Boolean) = start(ctx, localOnly) { uris.map { u ->
+    fun import(ctx: Context, uris: List<Uri>) = start(ctx) { uris.map { u ->
         // az eredeti így később is megnyitható
         runCatching { it.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         Item(u, DocReader.name(it, u), "")
     } }
 
-    fun importFolder(ctx: Context, tree: Uri, localOnly: Boolean) = start(ctx, localOnly) {
+    fun importFolder(ctx: Context, tree: Uri) = start(ctx) {
         runCatching { it.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         DocReader.folder(it, tree).map { (u, n, t) -> Item(u, n, t) }.also { l -> if (l.isEmpty()) say("ℹ️ A mappában nincs olvasható dokumentum.") }
     }
 
-    private fun start(ctx: Context, localOnly: Boolean, list: (Context) -> List<Item>) {
+    private fun start(ctx: Context, list: (Context) -> List<Item>) {
         val app = ctx.applicationContext
         messages.value = emptyList()
         scope.launch {
@@ -59,7 +60,7 @@ object Library {
                     if (stop) break
                     step.value = "Beolvasás: ${i + 1}/${items.size} – ${x.name}"
                     runCatching {
-                        DocReader.read(app, x.uri, x.name) { s -> kotlinx.coroutines.runBlocking { add(app, s, if (x.name.endsWith(".zip", true)) "" else x.uri.toString(), x.topic, localOnly, done)?.let { fresh += it } } }
+                        DocReader.read(app, x.uri, x.name) { s -> kotlinx.coroutines.runBlocking { add(app, s, if (x.name.endsWith(".zip", true)) "" else x.uri.toString(), x.topic, done)?.let { fresh += it } } }
                     }.onFailure { done.failed++; say("❌ ${x.name}: ${it.message}") }
                 }
                 if (items.size > 1 || fresh.size > 1) say("✅ ${fresh.size} új dokumentum, ${done.same} már megvolt, ${done.failed} nem olvasható.")
@@ -81,7 +82,7 @@ object Library {
         scope.launch { lock.withLock { stop = false; fillAll(ctx.applicationContext, ids); step.value = null } }
     }
 
-    private suspend fun add(ctx: Context, src: DocReader.Source, uri: String, topic: String, localOnly: Boolean, done: Counter): String? {
+    private suspend fun add(ctx: Context, src: DocReader.Source, uri: String, topic: String, done: Counter): String? {
         val dao = Db.get(ctx).kbDao()
         val name = src.name; val text = src.text
         val q = Chunker.quality(text)
@@ -89,24 +90,28 @@ object Library {
         val sha = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
         val all = dao.docsOnce()
         all.firstOrNull { it.sha == sha }?.let {
-            done.same++; if (localOnly && !it.localOnly) dao.putDoc(it.copy(localOnly = true))
+            done.same++
             say("ℹ️ $name már megvan: „${it.title}”."); return null }
         val card = DocCard.plain(name, text.take(2500), src.title)
         // weboldalaknál sok az azonos fájlnév (index.html), ott a cím is számít
         val old = all.firstOrNull { it.fileName == name && !it.archived && (src.title == null || it.title == card.title) }
         val id = "d" + sha.take(12)
+        val auto = DocCard.level(card.title, name, text)
+        val level = if (auto == Level.STRICT) auto else old?.level ?: auto
         val parts = Chunker.document(id, card.title, text)
         val links = old?.let { o -> dao.linksOf(o.id).map { it.copy(docId = id) } }.orEmpty() +
             listOfNotNull(topic.takeIf { it.isNotEmpty() }?.let { DocLink(id, "topic", topicId(dao, it).toString()) })
-        val d = DocEntity(id, old?.title ?: card.title, old?.kind ?: card.kind, "", "", "", "", name, sha, parts.size, System.currentTimeMillis(), false, false, uri, localOnly || old?.localOnly == true)
+        val d = DocEntity(id, old?.title ?: card.title, old?.kind ?: card.kind, "", "", "", "", name, sha, parts.size, System.currentTimeMillis(), false, false, uri, level)
         dao.add(d, parts.mapIndexed { i, c -> DocPart(id, i, c.section, c.text) }, links)
         reindex(ctx, d)
+        if (level == Level.INTERNAL) runCatching { MaskBook.scan(ctx, d) }.onFailure { Log.w("FuleloAI", "tábla: ${it.message}") }
+        say("${if (level == Level.PUBLIC) "🌐" else "🔒"} ${d.title}: ${Level.NAMES[level].lowercase()}" + if (level == Level.INTERNAL) " (a táblája ${MaskBook.entries(ctx, id).size} nevet tartalmaz, az adatlapon nézd át)" else "")
         if (old != null) { dao.putDoc(old.copy(archived = true)); say("ℹ️ $name új változata bekerült, a régi archívumba ment.") }
         if (q == Chunker.Quality.NO_SPACES) say("⚠️ $name: sok szó egybeírva jött ki, a keresés gyenge lehet.")
         return id
     }
 
-    suspend fun delete(ctx: Context, id: String) { Db.get(ctx).kbDao().delete(id); KbIndex.drop(ctx, id) }
+    suspend fun delete(ctx: Context, id: String) { Db.get(ctx).kbDao().delete(id); KbIndex.drop(ctx, id); MaskBook.prune(ctx) }
 
     private suspend fun topicNames(dao: KbDao, id: String): List<String> {
         val t = dao.topicsOnce().associateBy { it.id.toString() }
@@ -120,6 +125,7 @@ object Library {
         val app = ctx.applicationContext
         scope.launch {
             adoptOldFiles(app)
+            runCatching { sortLevels(app); MaskBook.prune(app) }.onFailure { Log.w("FuleloAI", "besorolás: ${it.message}") }
             lock.withLock {
                 val dao = Db.get(app).kbDao(); val prefs = app.getSharedPreferences("kb", Context.MODE_PRIVATE)
                 if (prefs.getInt("index", 0) == KbIndex.VERSION && KbIndex.rows(app) == dao.partRows()) return@withLock
@@ -130,6 +136,18 @@ object Library {
                 step.value = null
             }
         }
+    }
+
+    /** Egyszer, az 1.6.0-ra frissítés után: a régi iratok besorolása a szabályok szerint. A szigorúan belső nem enyhül. */
+    private suspend fun sortLevels(ctx: Context) {
+        val prefs = ctx.getSharedPreferences("kb", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("levels", false)) return
+        val dao = Db.get(ctx).kbDao()
+        for (d in dao.docsOnce()) if (d.level == Level.INTERNAL) {
+            val l = DocCard.level(d.title, d.fileName, dao.someParts(d.id, listOf(0, 1)).sortedBy { it.ord }.joinToString("\n") { it.section + " " + it.text })
+            if (l != d.level) dao.putDoc(d.copy(level = l))
+        }
+        prefs.edit().putBoolean("levels", true).apply()
     }
 
     /** A kérdéshez előválogatott részek a lemezen lévő indexből. */
@@ -151,13 +169,14 @@ object Library {
     private suspend fun fill(ctx: Context, id: String, label: String) {
         val dao = Db.get(ctx).kbDao()
         val d = dao.docsOnce().firstOrNull { it.id == id } ?: return
-        if (!Assistant.ready(ctx, d.localOnly)) { say("ℹ️ ${d.fileName}: az adatlapot most kézzel töltsd ki (sem a Gemini, sem a Gemma nem elérhető)."); return }
+        val blocked = MaskBook.blocked(ctx, d)
+        if (!Assistant.ready(ctx, blocked)) { say("ℹ️ ${d.fileName}: az adatlapot most kézzel töltsd ki (sem a Gemini, sem a Gemma nem elérhető)."); return }
         runCatching {
             val start = dao.parts(id).joinToString("\n") { it.text }.take(2500)
-            // a belső iratok témái se menjenek fel
-            val open = dao.docsOnce().filter { !it.localOnly }.flatMap { dao.linksOf(it.id) }.filter { it.kind == "topic" }.map { it.targetId }.toSet()
+            // a szigorúan belső iratok témái se menjenek fel
+            val open = dao.docsOnce().filter { it.level != Level.STRICT }.flatMap { dao.linksOf(it.id) }.filter { it.kind == "topic" }.map { it.targetId }.toSet()
             val topics = dao.topicsOnce()
-            val c = DocCard.read(Assistant.ask(ctx, d.localOnly, 220, { step.value = "$label – $it" }) { cloud -> DocCard.prompt(d.fileName, start, topics.filter { !cloud || it.id.toString() in open }.map { it.name }) }.text, d.fileName, start)
+            val c = DocCard.read(Assistant.ask(ctx, blocked, 220, { step.value = "$label – $it" }) { cloud -> DocCard.prompt(d.fileName, start, topics.filter { !cloud || it.id.toString() in open }.map { it.name }) }.text, d.fileName, start)
             // a közben kézzel jóváhagyott adatlapot nem írja felül
             val now = dao.docsOnce().firstOrNull { it.id == id } ?: return
             if (now.confirmed) return

@@ -123,6 +123,8 @@ interface LessonDao {
 
 @Dao
 interface NoteDao {
+    @Query("SELECT id FROM notes") suspend fun ids(): List<Long>
+
     @Query("SELECT * FROM notes ORDER BY dateIso DESC, startMin DESC")
     fun all(): Flow<List<Note>>
 
@@ -289,7 +291,7 @@ interface AiReportDao {
         TopicEntity::class,
         DocLink::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -330,7 +332,7 @@ abstract class Db : RoomDatabase() {
         @Volatile private var inst: Db? = null
         fun get(ctx: Context): Db = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, Db::class.java, "orajegyzet.db")
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .addCallback(KB_INDEX_CALLBACK)
                 .build().also { inst = it }
         }

@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 .collectAsState(initial = hu.orajegyzet.data.AppSettings())
             // A téma a mód szerint vált (1.3): Offline és Vegyes = meleg
             // borostyán (helyben); Gemini = hűvös zöld (felhő).
-            val online = settings.procMode == hu.orajegyzet.data.ProcessingMode.ONLINE
+            val online = settings.procMode != hu.orajegyzet.data.ProcessingMode.OFFLINE
 
             // null: a beállítás még nem olvasódott be, addig sem látszik tartalom
             val lockOn by remember { hu.orajegyzet.data.Settings.lockFlow(applicationContext) }.collectAsState(initial = null)

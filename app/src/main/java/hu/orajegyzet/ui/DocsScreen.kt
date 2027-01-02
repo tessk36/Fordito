@@ -40,9 +40,10 @@ fun DocsScreen(onBack: () -> Unit, onAsk: (String) -> Unit) {
     var showOld by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { Library.ensureIndex(ctx) }
-    var picked by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) picked = { own -> Library.import(ctx, it, own) } }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) picked = { own -> Library.importFolder(ctx, it, own) } }
+    val marks by hu.orajegyzet.ai.MaskBook.version.collectAsState()
+    val approved by produceState(emptySet<String>(), docs, marks) { value = withContext(Dispatchers.IO) { docs.filter { hu.orajegyzet.ai.MaskBook.approved(ctx, it.id) }.map { it.id }.toSet() } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) Library.import(ctx, it) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) Library.importFolder(ctx, it) }
     var menu by remember { mutableStateOf(false) }
     var approving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -88,7 +89,7 @@ fun DocsScreen(onBack: () -> Unit, onAsk: (String) -> Unit) {
                     Card(onClick = { openId = d.id }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
                             Text(d.title, fontWeight = FontWeight.Medium)
-                            Text(listOf(if (d.localOnly) "🔒 belső" else "", d.kind, d.number, d.docDate).filter { it.isNotEmpty() }.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(listOf(when (d.level) { Level.PUBLIC -> "nyilvános"; Level.STRICT -> "🔒 szigorúan belső"; else -> if (d.id in approved) "belső, anonimizálva küldhető" else "🔒 belső, átnézésre vár" }, d.kind, d.number, d.docDate).filter { it.isNotEmpty() }.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (d.about.isNotEmpty()) Text(d.about, fontSize = 13.sp, maxLines = 2)
                         }
                     }
@@ -98,22 +99,18 @@ fun DocsScreen(onBack: () -> Unit, onAsk: (String) -> Unit) {
             if (old > 0) item("old") { TextButton(onClick = { showOld = !showOld }) { Text(if (showOld) "Archívum elrejtése" else "Archívum mutatása ($old)") } }
         }
     }
-    picked?.let { go -> AlertDialog(onDismissRequest = { picked = null }, title = { Text("Belső anyag?") },
-        text = { Text("A belső iratot mindig a telefon dolgozza fel, Gemini módban sem megy fel a Google-höz. Az adatlapon később módosíthatod.") },
-        confirmButton = { TextButton(onClick = { picked = null; go(true) }) { Text("Belső") } },
-        dismissButton = { Row { TextButton(onClick = { picked = null }) { Text("Mégse") }; TextButton(onClick = { picked = null; go(false) }) { Text("Nyilvános") } } }) }
     if (approving) AlertDialog(onDismissRequest = { approving = false }, title = { Text("Mind jóváhagyása") },
         text = { Text("Minden besorolatlan dokumentum a mostani adatlapjával kerül a helyére. Később egyenként is módosíthatod.") },
         confirmButton = { TextButton(onClick = { approving = false; scope.launch { docs.filter { !it.archived && !it.confirmed }.forEach { db.kbDao().putDoc(it.copy(confirmed = true)) } } }) { Text("Jóváhagyom") } },
         dismissButton = { TextButton(onClick = { approving = false }) { Text("Mégse") } })
     docs.firstOrNull { it.id == openId }?.let { d ->
-        key(d) { CardDialog(d, topics, projects, links.filter { it.docId == d.id }, busy = step != null, onClose = { openId = null }, onAsk = { openId = null; onAsk("d${d.id}") }) }
+        key(d) { CardDialog(d, d.id in approved, topics, projects, links.filter { it.docId == d.id }, busy = step != null, onClose = { openId = null }, onAsk = { openId = null; onAsk("d${d.id}") }) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<ProjectEntity>, links: List<DocLink>, busy: Boolean, onClose: () -> Unit, onAsk: () -> Unit) {
+private fun CardDialog(d: DocEntity, approved: Boolean, topics: List<TopicEntity>, projects: List<ProjectEntity>, links: List<DocLink>, busy: Boolean, onClose: () -> Unit, onAsk: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { Db.get(ctx).kbDao() }
@@ -126,7 +123,9 @@ private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<P
     var inTopics by remember { mutableStateOf(links.filter { it.kind == "topic" }.map { it.targetId }.toSet()) }
     var inProjects by remember { mutableStateOf(links.filter { it.kind == "project" }.map { it.targetId }.toSet()) }
     var newTopic by remember { mutableStateOf("") }
-    var own by remember { mutableStateOf(d.localOnly) }
+    var level by remember { mutableStateOf(d.level) }
+    var masking by remember { mutableStateOf(false) }
+    if (masking) MaskDialog(d) { masking = false }
     var deleting by remember { mutableStateOf(false) }
 
     if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Dokumentum törlése") },
@@ -137,7 +136,7 @@ private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<P
         confirmButton = { Button(onClick = {
             scope.launch {
                 val extra = newTopic.trim().takeIf { it.isNotEmpty() }?.let { Library.topicId(dao, it).toString() }
-                val saved = d.copy(title = title.trim().ifEmpty { d.title }, kind = kind, number = number.trim(), docDate = date.trim(), validFrom = valid.trim(), about = about.trim(), confirmed = true, localOnly = own)
+                val saved = d.copy(title = title.trim().ifEmpty { d.title }, kind = kind, number = number.trim(), docDate = date.trim(), validFrom = valid.trim(), about = about.trim(), confirmed = true, level = level)
                 dao.update(saved,
                     (inTopics + listOfNotNull(extra)).map { DocLink(d.id, "topic", it) } + inProjects.map { DocLink(d.id, "project", it) })
                 withContext(Dispatchers.IO) { Library.reindex(ctx, saved) }
@@ -149,10 +148,10 @@ private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<P
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!d.confirmed) Text("Ez javaslat. Nézd át, főleg a témát, és hagyd jóvá.", fontSize = 13.sp)
                 OutlinedTextField(title, { title = it }, label = { Text("Cím") }, modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Belső irat", fontWeight = FontWeight.Medium); Text("Mindig a telefonon marad, Gemini módban is.", fontSize = 12.sp) }
-                    Switch(own, { own = it })
-                }
+                Text("Mehet-e a Geminihez?", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Level.NAMES.forEachIndexed { i, n -> FilterChip(level == i, { level = i }, { Text(n) }) } }
+                Text(Level.ABOUT[level], fontSize = 12.sp)
+                if (level == Level.INTERNAL) OutlinedButton(onClick = { masking = true }) { Text(if (approved) "✓ Anonimizálás jóváhagyva" else "Anonimizálás átnézése") }
                 Text("Típus", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { DocCard.KINDS.forEach { k -> FilterChip(kind == k, { kind = k }, { Text(k) }) } }
                 OutlinedTextField(number, { number = it }, label = { Text("Szám") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -176,11 +175,11 @@ private fun CardDialog(d: DocEntity, topics: List<TopicEntity>, projects: List<P
                         .onFailure { android.widget.Toast.makeText(ctx, "Az eredeti fájl nem nyitható meg (áthelyezted vagy törölted?).", android.widget.Toast.LENGTH_LONG).show() }
                 }) { Text("Eredeti fájl megnyitása") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { scope.launch { dao.putDoc(d.copy(localOnly = own)); onAsk() } }) { Text("Kérdezz ebből") }
-                    if (!d.confirmed) TextButton(enabled = !busy, onClick = { scope.launch { dao.putDoc(d.copy(localOnly = own)); Library.suggest(ctx, listOf(d.id)); onClose() } }) { Text("Javaslat kérése") }
+                    TextButton(onClick = { scope.launch { dao.putDoc(d.copy(level = level)); onAsk() } }) { Text("Kérdezz ebből") }
+                    if (!d.confirmed) TextButton(enabled = !busy, onClick = { scope.launch { dao.putDoc(d.copy(level = level)); Library.suggest(ctx, listOf(d.id)); onClose() } }) { Text("Javaslat kérése") }
                 }
                 Row {
-                    TextButton(onClick = { scope.launch { dao.putDoc(d.copy(archived = !d.archived, localOnly = own)); onClose() } }) { Text(if (d.archived) "Vissza az archívumból" else "Archiválás") }
+                    TextButton(onClick = { scope.launch { dao.putDoc(d.copy(archived = !d.archived, level = level)); onClose() } }) { Text(if (d.archived) "Vissza az archívumból" else "Archiválás") }
                     TextButton(onClick = { deleting = true }) { Text("Törlés") }
                 }
             }

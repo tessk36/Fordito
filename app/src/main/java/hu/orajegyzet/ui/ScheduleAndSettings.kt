@@ -261,7 +261,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = {
                         scope.launch(Dispatchers.IO) {
-                            Db.resetAllData(ctx); hu.orajegyzet.ai.SentLog.clear(ctx)
+                            Db.resetAllData(ctx); hu.orajegyzet.ai.MaskBook.clear(ctx); hu.orajegyzet.ai.SentLog.clear(ctx)
                         }
                         confirmResetAll = false
                     }
@@ -294,7 +294,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             // 1.3: egyetlen döntés – mi hagyhatja el a telefont
-            items(hu.orajegyzet.data.ProcessingMode.entries) { m ->
+            items(hu.orajegyzet.data.ProcessingMode.entries - hu.orajegyzet.data.ProcessingMode.ONLINE) { m ->
                 val selected = s.procMode == m
                 Card(
                     onClick = { s = s.copy(procMode = m) },
@@ -305,9 +305,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         RadioButton(selected = selected, onClick = { s = s.copy(procMode = m) })
                         Column(Modifier.weight(1f)) {
                             Text(m.label, fontWeight = FontWeight.Bold)
-                            Text(if (m == hu.orajegyzet.data.ProcessingMode.ONLINE && s.hideNames)
-                                "Mindent a Gemini végez, csak a hangot írja le a telefon, mert a nevek elrejtése be van kapcsolva. Csak szöveg megy fel."
-                                else m.description, fontSize = 13.sp)
+                            Text(m.description, fontSize = 13.sp)
                         }
                     }
                 }
@@ -363,19 +361,19 @@ fun SettingsScreen(onBack: () -> Unit) {
             if (s.procMode != hu.orajegyzet.data.ProcessingMode.OFFLINE) item {
                 var showSent by remember { mutableStateOf(false) }
                 if (showSent) SentDialog { showSent = false }
+                var showBook by remember { mutableStateOf(false) }
+                if (showBook) MaskDialog(null) { showBook = false }
                 Card {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Nevek elrejtése a Gemini elől", fontWeight = FontWeight.Medium)
-                                Text("Nevek, e-mail-címek, telefonszámok és azonosítók helyett jelek mennek ki. Ritka név átcsúszhat, és a tartalomból is kiderülhet, kiről van szó.",
-                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(checked = s.hideNames, onCheckedChange = { s = s.copy(hideNames = it) })
-                        }
-                        if (s.hideNames) OutlinedTextField(value = s.maskWords, onValueChange = { s = s.copy(maskWords = it) }, minLines = 2,
+                        Text("Anonimizálás a Gemini előtt", fontWeight = FontWeight.Medium)
+                        Text("Nevek, szervezetek, elérhetőségek és azonosítók helyett jelek mennek ki, a választ a telefon írja vissza. Ritka név átcsúszhat, és a tartalomból is kiderülhet, kiről van szó.",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(value = s.maskWords, onValueChange = { s = s.copy(maskWords = it) }, minLines = 2,
                             label = { Text("Ezeket is rejtse el (vesszővel)") }, placeholder = { Text("pl. ritka nevek, cégnevek") }, modifier = Modifier.fillMaxWidth())
-                        TextButton(onClick = { showSent = true }) { Text("Mi ment ki legutóbb?") }
+                        Row {
+                            TextButton(onClick = { showBook = true }) { Text("Névjegyzék") }
+                            TextButton(onClick = { showSent = true }) { Text("Mi ment ki legutóbb?") }
+                        }
                     }
                 }
             }

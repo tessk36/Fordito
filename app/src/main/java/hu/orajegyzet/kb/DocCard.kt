@@ -15,6 +15,16 @@ data class DocCard(val title: String, val kind: String, val number: String, val 
                 "Téma: (egy vagy két szó" + (if (topics.isEmpty()) "" else "; ha illik, ezek közül: ${topics.take(20).joinToString()}") + ")\n" +
                 "Csak azt írd, ami a szövegben szerepel.\n\nFájlnév: $fileName\n\nSzöveg:\n$start"
 
+        private val LAW = Regex("\\d+/\\d{4}\\.? ?\\([^)]{3,20}\\) ?[a-z]+ ?(rendelet|hatarozat)|\\d{4}\\. evi [ivxlcdm]+\\. (torveny|tv)|\\d{4}/\\d+ ?(/eu|\\(eu\\))|\\(eu\\) \\d{4}/\\d+")
+        private val OWN_RULE = Regex("szabalyzat|utasitas|eljarasrend|kezikonyv|segedlet|tankonyv|jegyzokonyv|szerzodes")
+        private val SECURITY = Regex("\\bibsz|informatikai biztonsagi szabalyzat|informaciobiztonsagi szabalyzat")
+
+        /** A felhasználó szabályai (1.6.0): jogszabály nyilvános, IBSZ szigorúan belső, minden más belső. Bizonytalannál a szigorúbb. */
+        fun level(title: String, fileName: String, start: String): Int {
+            val head = KbSearch.fold("$title ${fileName.replace('_', ' ')} ${start.take(500)}").replace(Regex("\\s+"), " ")
+            return when { SECURITY.containsMatchIn(head) -> 2; LAW.containsMatchIn(KbSearch.fold("$title ${start.take(300)}").replace(Regex("\\s+"), " ")) && !OWN_RULE.containsMatchIn(head) -> 0; else -> 1 }
+        }
+
         private val MONTHS = listOf("jan", "feb", "marc", "apr", "maj", "jun", "jul", "aug", "szept", "okt", "nov", "dec")
 
         /** A szám és a dátum csak akkor marad meg, ha a szövegben is ott van. */

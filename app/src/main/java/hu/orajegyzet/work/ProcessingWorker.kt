@@ -92,7 +92,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 else OfflinePipeline(applicationContext, settings.useGemma,
                     summaryBlockChars = settings.summaryBlockChars, onProgress = step)
                 val r = withTimeout(20 * 60_000L) {
-                    if (gemini) geminiSummary(settings, note.transcript, note.subject, dateLabel, note.lessonId != null)
+                    if (gemini) geminiSummary(noteId, settings, note.transcript, note.subject, dateLabel, note.lessonId != null)
                     else pipeline.resummarize(note.transcript, note.subject, dateLabel, note.lessonId != null)
                 }
                 // 1.4.4: a feldolgozás közben kézzel javított leiratot a kész eredmény nem írhatja felül
@@ -204,7 +204,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         }
                         Step.GEMINI -> if (transcript.isBlank()) extract(transcript, "A leirat üres, nincs mit összefoglalni.")
                             else try {
-                                geminiSummary(settings, transcript, note.subject, dateLabel, note.lessonId != null)
+                                geminiSummary(noteId, settings, transcript, note.subject, dateLabel, note.lessonId != null)
                                     .copy(engine = SummaryEngine.GEMINI)
                             } catch (e: CancellationException) {
                                 throw e
@@ -271,7 +271,8 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     /** Gemini-összefoglaló a leiratból; átmeneti hibánál (túlterhelés, hálózat) egyszer újrapróbálja (1.4.4). */
-    private suspend fun geminiSummary(s: hu.orajegyzet.data.AppSettings, transcript: String, subject: String, date: String, lesson: Boolean): NoteResult {
+    private suspend fun geminiSummary(noteId: Long, s: hu.orajegyzet.data.AppSettings, transcript: String, subject: String, date: String, lesson: Boolean): NoteResult {
+        hu.orajegyzet.ai.MaskBook.learn(applicationContext, noteId, transcript)
         val call = suspend { hu.orajegyzet.ai.GeminiGate.open(applicationContext, s).resummarize(transcript, subject, date, lesson) }
         val r = try { call() } catch (e: CancellationException) { throw e } catch (e: Exception) {
             val passing = e is java.io.IOException || (e as? hu.orajegyzet.ai.GeminiHttpException)?.code in listOf(429, 500, 503)

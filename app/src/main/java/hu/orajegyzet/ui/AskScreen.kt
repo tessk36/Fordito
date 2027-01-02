@@ -63,15 +63,12 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
     var writing by remember { mutableStateOf(false) }
 
     val settings by remember { Settings.flow(ctx) }.collectAsState(initial = null)
-    /** Belső iratra szűkített kérdésnél a hang is a telefonon marad. */
-    var ownScope by remember { mutableStateOf(false) }
-
     fun micStop() {
         val m = mic.value ?: return
         mic.value = null; writing = true; micState = "Leírom…"
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching {
-                Assistant.dictate(ctx, m.stop(), ownScope)
+                Assistant.dictate(ctx, m.stop())
             } }
             writing = false
             val text = r.getOrNull()
@@ -84,13 +81,12 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
         if (mic.value != null || writing) return
         scope.launch {
             if (db.noteDao().activeRecording() != null) { micState = "Felvétel közben a mikrofon foglalt."; return@launch }
-            val cloud = Assistant.dictatesInCloud(ctx, ownScope)
-            if (!cloud && OfflinePipeline.gemmaBusy) { micState = "A Gemma épp dolgozik. Várd meg, amíg végez."; return@launch }
+            if (OfflinePipeline.gemmaBusy) { micState = "A Gemma épp dolgozik. Várd meg, amíg végez."; return@launch }
             if (mic.value != null) return@launch
             val m = QuestionMic()
             runCatching { m.start(onFull = { scope.launch { if (mic.value === m) micStop() } }) }
                 .onSuccess { mic.value = m; micState = "Hallgatlak. Ha végeztél, koppints a ■ gombra."
-                    if (!cloud) launch(Dispatchers.IO) { runCatching { Assistant.whisper(ctx).preload() } } }
+                    launch(Dispatchers.IO) { runCatching { Assistant.whisper(ctx).preload() } } }
                 .onFailure { micState = it.message ?: "A mikrofon most nem elérhető." }
         }
     }
@@ -114,13 +110,6 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
             if (d == 0) null else AskScope("t${t.id}", "${t.name} ($d irat)")
         }, "Dokumentumok" to docs.map { AskScope("d${it.id}", it.title) }, "Jegyzetek" to usable.map { AskScope("n${it.id}", noteName(it)) })
     val current = scopes.flatMap { it.second }.firstOrNull { it.key == key } ?: AskScope("all", "Minden")
-    ownScope = current.key.drop(1).let { id -> when (current.key.first()) {
-        'd' -> docs.any { it.id == id && it.localOnly }
-        'p' -> linked("project", id).let { l -> docs.any { it.id in l && it.localOnly } }
-        't' -> linked("topic", id).let { l -> docs.any { it.id in l && it.localOnly } }
-        else -> false
-    } }
-
     LaunchedEffect(Unit) { Library.ensureIndex(ctx) }
     val libStep by Library.step.collectAsState()
     LaunchedEffect(turns.size, asked) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size + if (asked != null) 1 else 0) }
@@ -133,7 +122,7 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
         if (q.isEmpty() || step != null) return
         val last = turns.lastOrNull()
         val previous = last?.question
-        var reply: Assistant.Reply? = null; var local = false
+        var reply: Assistant.Reply? = null; var why: String? = null
         val where = current.key
         question = ""; version++
         step = "Keresés…"; asked = q
@@ -159,14 +148,14 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                         (d.map { "• ${it.title}${if (it.about.isEmpty()) "" else ": ${it.about}"}" } + n.map { "• ${noteName(it)}" }).let { l ->
                             l.take(20).joinToString("\n") + (if (l.size > 20) "\n… és még ${l.size - 20}" else "") + "\n\n(Ez a lista az adatlapokból készült. Részletes áttekintéshez válassz ki egyet.)" },
                         emptyList(), true)
-                    val own = d.filter { it.localOnly }.map { it.id }.toSet()
+                    val own = d.mapNotNull { x -> hu.orajegyzet.ai.MaskBook.blocked(ctx, x)?.let { x.id to it } }.toMap()
                     val noteParts = n.flatMap(::noteChunks)
                     // kevés anyag egészben elfér, így a kérdés szavai nélkül is meglesz a válasz
                     val small = d.sumOf { it.parts } <= 12
                     val pool = if (small || overview) Library.chunks(ctx, d, topicNames) + noteParts else emptyList()
                     if (overview) {
-                        local = own.isNotEmpty()
-                        val r = Assistant.ask(ctx, local, 600, { step = it }) { cloud -> KbAnswer.overviewPrompt(q, pool, if (cloud) 30_000 else 7_000) }
+                        why = own.values.firstOrNull()
+                        val r = Assistant.ask(ctx, why, 600, { step = it }) { cloud -> KbAnswer.overviewPrompt(q, pool, if (cloud) 30_000 else 7_000) }
                         reply = r
                         return@runCatching KbAnswer.readOverview(r.text, pool)
                     }
@@ -183,13 +172,13 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                         // a Gemma az első néhány részt kapja, a Gemini többet; belső irat része a Geminihez nem kerülhet
                         var p = if (whole) parts else parts.take(5)
                         while (p.size > 1 && GemmaSession.estimateTokens(KbAnswer.prompt(q, p, previous)) > 3300) p = p.dropLast(1)
-                        local = p.any { it.docId in own }
+                        why = p.firstNotNullOfOrNull { own[it.docId] }
                         val open = parts.filter { it.docId !in own }
-                        val r = Assistant.ask(ctx, local, 400, { step = it }) { cloud -> KbAnswer.prompt(q, if (cloud) open else p, previous.takeIf { !cloud || last?.local != true }, cloud) }
+                        val r = Assistant.ask(ctx, why, 400, { step = it }) { cloud -> KbAnswer.prompt(q, if (cloud) open else p, previous.takeIf { !cloud || last?.local != true }, cloud) }
                         reply = r
                         KbAnswer.read(r.text, if (r.engine == Assistant.GEMINI) open else p)
                     }
-                }.fold({ Turn(q, it, null, reply?.engine, reply?.note, local) }, { Turn(q, null, it.message ?: "Ismeretlen hiba") })
+                }.fold({ Turn(q, it, null, reply?.engine, reply?.note, why != null) }, { Turn(q, null, it.message ?: "Ismeretlen hiba") })
             }
             turns = turns + turn
             step = null; asked = null
@@ -208,7 +197,7 @@ fun AskScreen(start: String, onBack: () -> Unit, onOpenDocs: () -> Unit) {
                 item { Text(when (settings?.procMode) {
                     null -> ""
                     hu.orajegyzet.data.ProcessingMode.OFFLINE -> "A válasz a telefonon készül, internet nélkül. A Gemma tévedhet, az idézett szöveg a mérvadó."
-                    else -> "A Beállítások szerint a Gemini válaszol: a kérdésed és a hozzá talált részletek a Google-höz mennek${if (settings?.hideNames == true) ", a neveket elrejtve" else ""}. A belsőnek jelölt iratokból a telefonon futó Gemma válaszol. Az idézett szöveg a mérvadó."
+                    else -> "A Beállítások szerint a Gemini válaszol: a kérdésed és a hozzá talált részletek anonimizálva a Google-höz mennek. A szigorúan belső és a még át nem nézett belső iratokból a telefonon futó Gemma válaszol. Az idézett szöveg a mérvadó."
                 },
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(turns) { TurnCard(it) }

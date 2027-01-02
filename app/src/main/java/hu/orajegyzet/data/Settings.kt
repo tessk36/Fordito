@@ -71,7 +71,7 @@ enum class Mode { OFFLINE, ONLINE, AUTO }
 /** 1.3: az egyetlen döntés arról, mi hagyhatja el a telefont a feldolgozás során. */
 enum class ProcessingMode(val label: String, val description: String) {
     OFFLINE("Offline", "Mindent a telefon végez (Whisper és Gemma): leirat, összefoglaló, Kérdezz, diktálás, adatlapok. Semmi nem hagyja el a telefont."),
-    HYBRID("Vegyes", "A hangot a telefon írja le (Whisper), minden mást a Gemini végez: összefoglaló, Kérdezz, adatlapok. Csak szöveg megy fel, a hang nem."),
+    HYBRID("Gemini, anonimizálva", "A hangot a telefon írja le. Az összefoglalót, a Kérdezz válaszait és az adatlapokat a Gemini készíti, de csak anonimizált szöveget kap. Hang és szigorúan belső irat nem megy ki."),
     ONLINE("Online", "Mindent a Gemini végez: leirat, összefoglaló, Kérdezz, diktálás, adatlapok. A hang is felkerül a Google szerverére.");
 
     companion object {
@@ -146,7 +146,6 @@ object Settings {
     private val GEMMA_MODEL_NAME = stringPreferencesKey("gemma_model_name")
     private val SCHOOL_MODE = booleanPreferencesKey("school_mode")
     private val APP_LOCK = booleanPreferencesKey("app_lock")
-    private val HIDE_NAMES = booleanPreferencesKey("hide_names")
     private val MASK_WORDS = stringPreferencesKey("mask_words")
     private val PREFER_GEMINI = booleanPreferencesKey("prefer_gemini")
     private val PROC_MODE = stringPreferencesKey("processing_mode")
@@ -185,8 +184,9 @@ object Settings {
 
         AppSettings(
             mode = p[MODE]?.let { Mode.valueOf(it) } ?: Mode.AUTO,
-            procMode = p[PROC_MODE]?.let { v -> ProcessingMode.entries.firstOrNull { it.name == v } }
-                ?: ProcessingMode.fromLegacy(p[PRIVACY] ?: false, p[PREFER_GEMINI] ?: false),
+            // 1.6.0: a hangfelvétel belső anyag, hang nem megy fel, ezért az Online mód beolvadt a Gemini módba
+            procMode = (p[PROC_MODE]?.let { v -> ProcessingMode.entries.firstOrNull { it.name == v } }
+                ?: ProcessingMode.fromLegacy(p[PRIVACY] ?: false, p[PREFER_GEMINI] ?: false)).let { if (it == ProcessingMode.ONLINE) ProcessingMode.HYBRID else it },
             summaryEnabled = p[SUMMARY_ON] ?: true,
             wifiOnly = p[WIFI] ?: true,
             useGemma = p[USE_GEMMA] ?: true,
@@ -213,7 +213,7 @@ object Settings {
             whisperGlossary = p[WHISPER_GLOSSARY] ?: "",
             whisperAccurate = p[WHISPER_ACCURATE] ?: false,
             whisperModelName = p[WHISPER_MODEL_NAME] ?: "",
-            hideNames = p[HIDE_NAMES] ?: true,
+            hideNames = true,
             maskWords = p[MASK_WORDS] ?: "",
             geminiModelsCache = p[GEMINI_MODELS_CACHE] ?: ""
         )
@@ -292,7 +292,7 @@ object Settings {
             p[USE_GEMMA] = s.useGemma
             p[THREADS] = s.whisperThreads; p[WARM] = s.keepModelWarm; p[WARM_MIN] = s.warmMinutes
             p[LIVE] = s.liveTranscript
-            p[HIDE_NAMES] = s.hideNames; p[MASK_WORDS] = s.maskWords
+            p[MASK_WORDS] = s.maskWords
             p[STAGED] = s.stagedDisplay; p[CHUNK] = s.whisperChunkSec; p[OVERLAP] = s.whisperOverlapSec
             p[SUMBLOCK] = s.summaryBlockChars; p[AUDIORET] = s.audioRetentionMin
             encGkey?.let { p[GKEY] = it }
