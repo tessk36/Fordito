@@ -326,7 +326,7 @@ class ProcessingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         /** A várakozó jegyzet haladás-szövegének eleje; a lista ebből tudja, hogy gombot kell mutatnia. */
         const val PAUSED = "⏸"
         const val WAITING = "Az összefoglaló a hálózatra vár, magától elkészül. Addig kivonat látható."
-        const val NO_KEY = "Nincs elmentett Gemini API-kulcs (Beállítások → Gemini, majd Mentés), ezért nem készült új összefoglaló."
+        const val NO_KEY = "Nincs elmentett Gemini API-kulcs (Beállítások → Gemini), ezért nem készült új összefoglaló."
         const val FG_ID = 4242
 
         /** Folytatás, amint van megfelelő hálózat. */
