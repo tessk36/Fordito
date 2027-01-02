@@ -81,7 +81,7 @@ class GeminiPipelineTest {
         } catch (e: GeminiHttpException) {
             assertEquals(400, e.code)
             assertEquals(true, e.isInvalidKey)
-            assertTrue(e.message, e.message!!.startsWith("Gemini API-kulcs / engedély hiba (400). ") && "invalid_key" !in e.message!!)
+            assertEquals(e.message, true, e.message!!.startsWith("Gemini API-kulcs / engedély hiba (400). ") && "invalid_key" !in e.message!!)
         }
 
         assertEquals(1, server.requestCount)
